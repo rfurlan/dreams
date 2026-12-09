@@ -443,3 +443,12 @@ the GNF array. This removes the global-bounds misalignment, but the exact Dreams
 `BrushstrokeMeshAlphaFromZ`/projection UV path is still unverified. The port samples the
 real GNF alpha with a small conservative floor so the real mesh silhouettes remain
 visible under the 16-frame TAA resolve. Do not treat this as a byte-exact alpha mapping.
+
+### 9.7 Benchmark extraction attempt (2026-12-09)
+No real rendered frame is present in the package. The extracted level bundle has 5,513
+local entries but no central directory, and the four `bloblist*.dat` indexes plus the
+high-entropy `dat9` payloads remain opaque. Extracted packaged videos contain
+`ftyp/free/mdat` only (no `moov`); `gst-discoverer` rejects them. Therefore the current
+HSMB alpha-UV approximation is **not validated against a Dreams rendered frame**. A
+legally obtained local capture in `work/bench/` is required before claiming alpha/UV
+fidelity. See `benchmarks/README.md`.
