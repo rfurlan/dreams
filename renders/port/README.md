@@ -19,8 +19,8 @@ The structural pass uses a 128³ RGBA32F SDF volume with trilinear sampling; the
 pass now uses camera-facing billboards, dense POC-spacing surface sampling, cropped brush
 UVs, depth testing, and temporal accumulation. The POC comparison uses the recovered
 POC scene now uses the real HSMB mesh geometry. The GNF alpha-slice-to-HSMB-UV
-mapping remains unresolved, so the brush mesh silhouette is real but the atlas alpha
-mask is not yet applied as sampled.
+mapping is now approximated with per-mesh local bounds and a conservative alpha floor;
+the exact Dreams UV transform is still unverified.
 
 Regenerate:
 

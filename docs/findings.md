@@ -435,3 +435,11 @@ field selects the GNF atlas layer. The four vertex fields are still partially in
 the HSMB **atlas alpha-to-mesh UV mapping is unresolved**, so the current port uses the
 real mesh silhouette and brush colour with conservative coverage instead of claiming the
 sampled alpha mask is correct.
+
+### 9.6 HSMB alpha-to-UV approximation (2026-12-09)
+HSMB mesh vertices were re-normalized per mesh, not against the global u16 range. The
+member index bounds are used to map local x/y to the per-slice alpha bbox decoded from
+the GNF array. This removes the global-bounds misalignment, but the exact Dreams
+`BrushstrokeMeshAlphaFromZ`/projection UV path is still unverified. The port samples the
+real GNF alpha with a small conservative floor so the real mesh silhouettes remain
+visible under the 16-frame TAA resolve. Do not treat this as a byte-exact alpha mapping.

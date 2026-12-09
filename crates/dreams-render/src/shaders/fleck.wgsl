@@ -64,10 +64,10 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
         discard;
     }
     let brush = textureSample(atlas_tex, atlas_sampler, in.uv, i32(in.layer));
-    // Mesh geometry is the HSMB brush silhouette. The atlas UV mapping is still
-    // unresolved, so use the recovered mesh shape and the sampled brush colour with
-    // a conservative constant coverage.
-    let coverage = 0.20 * clamp(camera.params.z, 0.0, 1.0);
-    let paint = mix(in.color.rgb, brush.rgb, 0.35);
+    let coverage = brush.a * clamp(camera.params.z, 0.0, 1.0);
+    if (coverage < 0.015) {
+        discard;
+    }
+    let paint = mix(in.color.rgb, brush.rgb, 0.45);
     return vec4<f32>(paint, coverage);
 }

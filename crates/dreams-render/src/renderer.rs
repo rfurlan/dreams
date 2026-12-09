@@ -2250,22 +2250,38 @@ fn build_brush_geometry(
         for mesh in &hsmb.meshes {
             let index_start = indices.len() as u32;
             if mesh.valid && mesh.index_count > 0 {
-                let dest_vertex_start = vertices.len() as u32;
+                let mut raw_vertices = Vec::new();
                 for vertex in 0..mesh.vertex_count {
                     let source = mesh.vertex_start as usize + vertex as usize;
                     if let Some(raw) = hsmb.raw_vertex(source) {
-                        let normalize = |v: u16| (v as f32 / 65535.0) * 2.0 - 1.0;
-                        vertices.push(BrushVertex {
-                            position: [normalize(raw[0]), normalize(raw[1]), normalize(raw[2])],
-                        });
+                        raw_vertices.push(raw);
                     }
                 }
-                if let Ok(mesh_indices) = hsmb.mesh_indices(mesh) {
-                    indices.extend(
-                        mesh_indices
-                            .into_iter()
-                            .map(|index| dest_vertex_start + index as u32),
-                    );
+                if !raw_vertices.is_empty() {
+                    let mut min = [u16::MAX; 3];
+                    let mut max = [0u16; 3];
+                    for raw in &raw_vertices {
+                        for axis in 0..3 {
+                            min[axis] = min[axis].min(raw[axis]);
+                            max[axis] = max[axis].max(raw[axis]);
+                        }
+                    }
+                    let dest_vertex_start = vertices.len() as u32;
+                    for raw in &raw_vertices {
+                        let mut position = [0.0f32; 3];
+                        for axis in 0..3 {
+                            let span = max[axis].saturating_sub(min[axis]).max(1) as f32;
+                            position[axis] = ((raw[axis] - min[axis]) as f32 / span) * 2.0 - 1.0;
+                        }
+                        vertices.push(BrushVertex { position });
+                    }
+                    if let Ok(mesh_indices) = hsmb.mesh_indices(mesh) {
+                        indices.extend(
+                            mesh_indices
+                                .into_iter()
+                                .map(|index| dest_vertex_start + index as u32),
+                        );
+                    }
                 }
             }
             ranges.push(BrushDrawRange {
