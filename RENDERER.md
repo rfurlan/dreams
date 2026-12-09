@@ -47,6 +47,7 @@ pass graph is explicit and every stage can be dumped.
 |---|---|---|
 | Brick build (CPU) | — | conservative brick distance bounds, updated for the animated orb |
 | Fleck splats | `fleck.wgsl` | 21k brick-ordered surface samples -> instanced textured brush quads, stochastic discard, alpha coverage |
+| Voxel cubes | `voxel.wgsl` | object-order 36-vertex cubes for the Hull-equivalent layer (`--voxels`, `--debug 9`) |
 | G-buffer | `gbuffer.wgsl` | A=albedo+material, B=normal+roughness, C=world+depth, D=emissive+AO, motion |
 | LPV inject | `lpv_inject.wgsl` | RGB flux at surface cells |
 | LPV propagate | `lpv_propagate.wgsl` | 12 ping-pong diffusion iterations |
@@ -75,7 +76,7 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 | Dreams stage | PoC implementation | Feature match |
 |---|---|---|
 | Bricker2 / chunk voxels | CPU brick bounds + GPU SDF trace | approximate |
-| Hull voxel cube raster | GBuffer ray trace; no cube emit/scan | simplified |
+| Hull voxel cube raster | object-order cube layer from surface samples; no brick key/scan | approximate |
 | Fleck surface renderer | brick-ordered SDF surface points -> camera-facing textured brush quads -> stochastic coverage + TAA | approximate (Morton/Hilbert proxy) |
 | Brushstroke / ModelBrushstroke | SDF capsule ribbons | approximate |
 | Shading GBuffer A-D | 4 storage buffers + motion | implemented |
@@ -138,7 +139,8 @@ Options:
 | `--photo` | off | clean still: no UI/transition/motion blur, reduced DOF |
 | `--transition` | 0.0 | diagonal wipe amount against the previous frame |
 | `--stereo` | off | split-screen parallax proxy (eye offset 0.25) |
-| `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck coverage |
+| `--voxels` | off | use the Hull-equivalent voxel cube layer instead of Fleck quads |
+| `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck coverage, `9` isolated voxel cube layer |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
 ## 5. Verification
@@ -155,17 +157,23 @@ Options:
   NVIDIA RTX 2070 Vulkan, ~10 s.
 - UI variant: `renders/2026-12-09_0512_fleck-ui.png`.
 - Isolated textured Fleck coverage: `renders/2026-12-09_0513_fleck-layer.png`.
+- Hull-equivalent voxel cube layer: `renders/2026-12-09_0517_voxel-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
 - Stereo proxy: `renders/2026-12-09_0514_stereo-proxy.png`.
 - Debug views confirmed: albedo/material, normal/roughness, depth, sky visibility,
   LPV RGB, bloom, post-SSR shading and final composite.
 - `cargo test -p dreams-poc-renderer` parses every WGSL module with `naga`.
 - `cargo fmt --all -- --check` clean.
+- **Open issue for next session:** the Fleck layer is obvious in `--debug 8`/`9` but
+  subtle in the final image because bloom/TAA smooth it. Tomorrow compare modulation,
+  bloom strength and per-Fleck color spread before claiming final-image Fleck fidelity.
 
 ## 6. Remaining gaps and fidelity risks
 
 - Flecks are sampled on a regular SDF grid, then sorted by brick + Morton order; this is
   not the game's SVO/Hilbert surface sampler.
+- The Fleck layer currently contributes subtle albedo detail in the final image; the
+  synthetic debug layer is much more visible than the resolved frame.
 - The brush atlas is procedural (4x4 patterns), not the artist-authored fleck atlas;
   alpha coverage uses stochastic discard, not MSAA alpha-to-coverage.
 - Structural geometry is still SDF-raymarched; the shipped cube/brick object-order path
@@ -197,4 +205,6 @@ Options:
 - 2026-12-09: pivoted to the hybrid Fleck direction after reading `INTEL.md`; added a
   21k-sample Fleck surface layer, instanced alpha quads, stochastic coverage and TAA;
   added isolated Fleck debug output. The structural pass remains a PoC trace. Added a
-  procedural 4x4 brush atlas, brick/Morton ordering, photo preset and stereo proxy.
+  procedural 4x4 brush atlas, brick/Morton ordering, photo preset, stereo proxy and
+  an optional object-order voxel cube layer. Open issue: the resolved final image hides
+  most Fleck detail; investigate before the next fidelity claim.

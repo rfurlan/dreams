@@ -43,7 +43,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let idx = gid.y * dims.x + gid.x;
     let mode = u32(params.grid.x);
- if (mode == 8u) {
+ if (mode == 8u || mode == 9u) {
  let f = bloom[idx];
  final_out[idx] = vec4<f32>(f.rgb * (0.35 + 0.65 * f.a) + vec3<f32>(f.a * 0.15), 1.0);
  return;

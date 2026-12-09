@@ -27,6 +27,7 @@ const PORTAL: &str = include_str!("portal.wgsl");
 const UI: &str = include_str!("ui.wgsl");
 const TRANSITION: &str = include_str!("transition.wgsl");
 const FLECK: &str = include_str!("fleck.wgsl");
+const VOXEL: &str = include_str!("voxel.wgsl");
 const DOF: &str = include_str!("dof.wgsl");
 const MOBLUR: &str = include_str!("moblur.wgsl");
 const BLOOM2: &str = include_str!("bloom2.wgsl");
@@ -54,6 +55,14 @@ struct Fleck {
     color: [f32; 3],
     size: f32,
     seed: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct Voxel {
+    pos: [f32; 3],
+    color: [f32; 3],
+    size: f32,
 }
 
 #[repr(C)]
@@ -400,6 +409,17 @@ fn build_flecks() -> Vec<Fleck> {
     out
 }
 
+fn build_voxels(flecks: &[Fleck]) -> Vec<Voxel> {
+    flecks
+        .iter()
+        .map(|f| Voxel {
+            pos: f.pos,
+            color: f.color,
+            size: f.size * 1.35,
+        })
+        .collect()
+}
+
 fn build_bricks_grid(t: f32, dims: [u32; 3]) -> Vec<[f32; 4]> {
     let size = [
         (BOUNDS_MAX[0] - BOUNDS_MIN[0]) / dims[0] as f32,
@@ -499,6 +519,10 @@ struct Renderer {
     fleck_bg: wgpu::BindGroup,
     fleck_vertex_buffer: wgpu::Buffer,
     fleck_count: u32,
+    voxel_pipeline: wgpu::RenderPipeline,
+    voxel_bg: wgpu::BindGroup,
+    voxel_vertex_buffer: wgpu::Buffer,
+    voxel_count: u32,
     fleck_color: wgpu::Texture,
     fleck_color_view: wgpu::TextureView,
     fleck_depth_view: wgpu::TextureView,
@@ -662,6 +686,74 @@ fn fleck_bind_group(
     })
 }
 
+fn voxel_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("voxel"),
+        source: wgpu::ShaderSource::Wgsl(program(&[COMMON, VOXEL]).into()),
+    });
+    let attrs = [
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: 0,
+            shader_location: 0,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: 12,
+            shader_location: 1,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32,
+            offset: 24,
+            shader_location: 2,
+        },
+    ];
+    let layout = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Voxel>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &attrs,
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("voxel"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            buffers: &[Some(layout)],
+            compilation_options: Default::default(),
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba32Float,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 fn bind_group(
     device: &wgpu::Device,
     label: &str,
@@ -692,6 +784,13 @@ impl Renderer {
 
         let flecks = build_flecks();
         let fleck_count = flecks.len() as u32;
+        let voxels = build_voxels(&flecks);
+        let voxel_count = voxels.len() as u32;
+        let voxel_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("voxel_vertices"),
+            contents: bytemuck::cast_slice(&voxels),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
         eprintln!("surface flecks: {fleck_count}");
         let fleck_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fleck_vertices"),
@@ -784,6 +883,7 @@ impl Renderer {
             fleck_row_bytes as u64 * height as u64,
         );
         let fleck_pipeline = fleck_render_pipeline(&device);
+        let voxel_pipeline = voxel_render_pipeline(&device);
 
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("params"),
@@ -797,6 +897,12 @@ impl Renderer {
             &params,
             &fleck_brush_view,
             &fleck_brush_sampler,
+        );
+        let voxel_bg = bind_group(
+            &device,
+            "voxel",
+            &voxel_pipeline.get_bind_group_layout(0),
+            &[&params],
         );
         let portal_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("portal_params"),
@@ -1128,6 +1234,10 @@ impl Renderer {
             fleck_bg,
             fleck_vertex_buffer,
             fleck_count,
+            voxel_pipeline,
+            voxel_bg,
+            voxel_vertex_buffer,
+            voxel_count,
             fleck_color,
             fleck_color_view,
             fleck_depth_view,
@@ -1168,6 +1278,7 @@ impl Renderer {
         ui: bool,
         transition: f32,
         stereo: f32,
+        voxels: bool,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
@@ -1303,10 +1414,17 @@ impl Renderer {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&self.fleck_pipeline);
-                pass.set_bind_group(0, &self.fleck_bg, &[]);
-                pass.set_vertex_buffer(0, self.fleck_vertex_buffer.slice(..));
-                pass.draw(0..4, 0..self.fleck_count);
+                if voxels || debug == 9 {
+                    pass.set_pipeline(&self.voxel_pipeline);
+                    pass.set_bind_group(0, &self.voxel_bg, &[]);
+                    pass.set_vertex_buffer(0, self.voxel_vertex_buffer.slice(..));
+                    pass.draw(0..36, 0..self.voxel_count);
+                } else {
+                    pass.set_pipeline(&self.fleck_pipeline);
+                    pass.set_bind_group(0, &self.fleck_bg, &[]);
+                    pass.set_vertex_buffer(0, self.fleck_vertex_buffer.slice(..));
+                    pass.draw(0..4, 0..self.fleck_count);
+                }
             }
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
@@ -1418,7 +1536,7 @@ impl Renderer {
                     &mut encoder,
                     "debug",
                     &self.debug_pipeline,
-                    if debug == 8 {
+                    if debug == 8 || debug == 9 {
                         &self.debug_fleck_bg
                     } else {
                         &self.debug_bg
@@ -1525,6 +1643,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut motion_blur = 0.03f32;
     let mut ui = false;
     let mut photo = false;
+    let mut voxels = false;
     let mut stereo = 0.0f32;
     let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
@@ -1543,6 +1662,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--motion-blur" => motion_blur = args.next().ok_or("missing --motion-blur")?.parse()?,
             "--ui" => ui = true,
             "--photo" => photo = true,
+            "--voxels" => voxels = true,
             "--stereo" => stereo = 0.25,
             "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
@@ -1594,6 +1714,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui,
         transition,
         stereo,
+        voxels,
     );
     let rgba = renderer.readback(if ui {
         &renderer.ui_out
@@ -1665,6 +1786,7 @@ mod tests {
                 super::program(&[super::COMMON, super::TRANSITION]),
             ),
             ("fleck", super::program(&[super::COMMON, super::FLECK])),
+            ("voxel", super::program(&[super::COMMON, super::VOXEL])),
         ]
     }
 

@@ -15,7 +15,7 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
-| WGPU proof of concept | Hybrid SDF/brick structure + brick-ordered Fleck splats with a brush atlas, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
+| WGPU proof of concept | Hybrid SDF/brick structure + textured Fleck splats + optional voxel cube layer, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
 | Dreams feature match | Hybrid Fleck core matched at feature level; exact SVO/Hilbert flecks, artist brush atlas, Hull cube path, full VR/multi-slice remain |
 | Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
 
