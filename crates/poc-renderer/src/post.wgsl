@@ -1,6 +1,7 @@
 @group(0) @binding(1) var<storage, read> colour: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read> bloom: array<vec4<f32>>;
-@group(0) @binding(3) var<storage, read_write> final_out: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read> bloom2: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read_write> final_out: array<vec4<f32>>;
 
 fn aces(x: vec3<f32>) -> vec3<f32> {
     let a = 2.51;
@@ -18,7 +19,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let idx = gid.y * dims.x + gid.x;
-    var col = colour[idx].rgb + bloom[idx].rgb * params.misc.w;
+    var col = colour[idx].rgb + bloom[idx].rgb * params.misc.w + bloom2[idx].rgb * params.misc.w * 0.45;
     col *= params.misc.z;
 
     let uv = (vec2<f32>(gid.xy) + 0.5) / params.size.xy;

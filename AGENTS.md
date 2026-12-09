@@ -66,6 +66,8 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
   scene sequence runs twice (stereo/multi-slice), then final composite.
 - Deferred, multi-slice G-buffer pipeline: `GfxID_Shading_GBufferA/B/C/D`,
   `...MultiSlice`, `GfxID_Reflect_GBufferC`.
+- PoC coverage: GBuffer A-D, LPV, cone visibility, sun/spot/fill shadows, SSR, DOF,
+  motion blur, glass material, TAA, two-scale bloom and post; see `RENDERER.md`.
 - Voxel/CSG core: `src/gfx/csg/bricker2.cpp`, `chunk.cpp`, `sweep.cpp`, `brdf.cpp`;
   `Bricker2*` compute shaders; `.pssl` names `ps.start_voxelspace`,
   `ps.brick_index_bounds`, `ps.boundary_voxelspace_and_vsfs_lod0`, `ps.mdir_voxelspace`.
@@ -137,7 +139,8 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
 - Outputs are deterministic for a given resolution and adapter; do not add frame-time
   dependence unless a test pins it.
 - Keep the PoC honest: files under `renders/` are our renderer, not Dreams screenshots;
-  the reconstruction is approximate and its limits are listed in `RENDERER.md`.
+  the reconstruction is feature-level, not binary/asset/pixel-format equivalent, and its
+  limits are listed in `RENDERER.md`.
 
 ## Open questions
 

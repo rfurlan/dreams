@@ -21,6 +21,10 @@ const TAA: &str = include_str!("taa.wgsl");
 const BLOOM: &str = include_str!("bloom.wgsl");
 const POST: &str = include_str!("post.wgsl");
 const DEBUG: &str = include_str!("debug.wgsl");
+const SSR: &str = include_str!("ssr.wgsl");
+const DOF: &str = include_str!("dof.wgsl");
+const MOBLUR: &str = include_str!("moblur.wgsl");
+const BLOOM2: &str = include_str!("bloom2.wgsl");
 
 const GRID: [u32; 3] = [16, 8, 16];
 const BOUNDS_MIN: [f32; 3] = [-5.0, -2.0, -5.0];
@@ -90,6 +94,10 @@ fn splat_sdf(p: [f32; 3]) -> f32 {
     d
 }
 
+fn glass_sdf(p: [f32; 3]) -> f32 {
+    sd_sphere([p[0] - 2.35, p[1] - 0.55, p[2] - 0.4], 0.38)
+}
+
 fn scene_sdf(p: [f32; 3]) -> f32 {
     let ground = p[1] + 1.0;
     let sphere = sd_sphere([p[0] + 1.35, p[1] + 0.18, p[2] - 0.15], 0.78);
@@ -110,7 +118,7 @@ fn scene_sdf(p: [f32; 3]) -> f32 {
     ));
     ribbon = ribbon.min(sd_capsule(p, [3.0, -0.9, 0.2], [2.3, 0.15, 1.25], 0.06));
     ribbon = ribbon.min(sd_capsule(p, [0.0, -0.95, -2.5], [1.3, -0.25, -2.1], 0.05));
-    ground.min(body.min(ribbon.min(splat_sdf(p).min(floater_sdf(p)))))
+    ground.min(body.min(ribbon.min(splat_sdf(p).min(floater_sdf(p).min(glass_sdf(p))))))
 }
 
 fn floater_sdf(p: [f32; 3]) -> f32 {
@@ -193,10 +201,18 @@ struct Renderer {
     lpv_ba: wgpu::BindGroup,
     shading_pipeline: wgpu::ComputePipeline,
     shading_bg: wgpu::BindGroup,
+    ssr_pipeline: wgpu::ComputePipeline,
+    ssr_bg: wgpu::BindGroup,
+    dof_pipeline: wgpu::ComputePipeline,
+    dof_bg: wgpu::BindGroup,
+    moblur_pipeline: wgpu::ComputePipeline,
+    moblur_bg: wgpu::BindGroup,
     taa_pipeline: wgpu::ComputePipeline,
     taa_bg: wgpu::BindGroup,
     bloom_pipeline: wgpu::ComputePipeline,
     bloom_bg: wgpu::BindGroup,
+    bloom2_pipeline: wgpu::ComputePipeline,
+    bloom2_bg: wgpu::BindGroup,
     post_pipeline: wgpu::ComputePipeline,
     post_bg: wgpu::BindGroup,
     debug_pipeline: wgpu::ComputePipeline,
@@ -280,9 +296,13 @@ impl Renderer {
         let gbuf_d = storage_buffer(&device, "gbuf_d", pixel_bytes);
         let motion = storage_buffer(&device, "motion", pixel_bytes);
         let colour = storage_buffer(&device, "colour", pixel_bytes);
+        let colour_ssr = storage_buffer(&device, "colour_ssr", pixel_bytes);
+        let dof_out = storage_buffer(&device, "dof_out", pixel_bytes);
+        let moblur_out = storage_buffer(&device, "moblur_out", pixel_bytes);
         let history = storage_buffer(&device, "history", pixel_bytes);
         let taa_out = storage_buffer(&device, "taa_out", pixel_bytes);
         let bloom = storage_buffer(&device, "bloom", pixel_bytes);
+        let bloom2 = storage_buffer(&device, "bloom2", pixel_bytes);
         let final_out = storage_buffer(&device, "final_out", pixel_bytes);
         let lpv_a = storage_buffer(&device, "lpv_a", lpv_bytes);
         let lpv_b = storage_buffer(&device, "lpv_b", lpv_bytes);
@@ -347,12 +367,37 @@ impl Renderer {
             &[&params, &gbuf_a, &gbuf_b, &gbuf_c, &gbuf_d, &lpv_a, &colour],
         );
 
+        let ssr_pipeline = compute_pipeline(&device, "ssr", program(&[COMMON, SCENE, SSR]), "main");
+        let ssr_bg = bind_group(
+            &device,
+            "ssr",
+            &ssr_pipeline.get_bind_group_layout(0),
+            &[&params, &colour, &gbuf_b, &gbuf_c, &colour_ssr],
+        );
+
+        let dof_pipeline = compute_pipeline(&device, "dof", program(&[COMMON, DOF]), "main");
+        let dof_bg = bind_group(
+            &device,
+            "dof",
+            &dof_pipeline.get_bind_group_layout(0),
+            &[&params, &colour_ssr, &gbuf_c, &dof_out],
+        );
+
+        let moblur_pipeline =
+            compute_pipeline(&device, "moblur", program(&[COMMON, MOBLUR]), "main");
+        let moblur_bg = bind_group(
+            &device,
+            "moblur",
+            &moblur_pipeline.get_bind_group_layout(0),
+            &[&params, &dof_out, &motion, &moblur_out],
+        );
+
         let taa_pipeline = compute_pipeline(&device, "taa", program(&[COMMON, TAA]), "main");
         let taa_bg = bind_group(
             &device,
             "taa",
             &taa_pipeline.get_bind_group_layout(0),
-            &[&params, &colour, &history, &motion, &taa_out],
+            &[&params, &moblur_out, &history, &motion, &taa_out],
         );
 
         let bloom_pipeline = compute_pipeline(&device, "bloom", program(&[COMMON, BLOOM]), "main");
@@ -363,13 +408,22 @@ impl Renderer {
             &[&params, &taa_out, &bloom],
         );
 
+        let bloom2_pipeline =
+            compute_pipeline(&device, "bloom2", program(&[COMMON, BLOOM2]), "main");
+        let bloom2_bg = bind_group(
+            &device,
+            "bloom2",
+            &bloom2_pipeline.get_bind_group_layout(0),
+            &[&params, &bloom, &bloom2],
+        );
+
         let post_pipeline =
             compute_pipeline(&device, "post", program(&[COMMON, SCENE, POST]), "main");
         let post_bg = bind_group(
             &device,
             "post",
             &post_pipeline.get_bind_group_layout(0),
-            &[&params, &taa_out, &bloom, &final_out],
+            &[&params, &taa_out, &bloom, &bloom2, &final_out],
         );
 
         let debug_pipeline =
@@ -379,7 +433,15 @@ impl Renderer {
             "debug",
             &debug_pipeline.get_bind_group_layout(0),
             &[
-                &params, &gbuf_a, &gbuf_b, &gbuf_c, &gbuf_d, &lpv_a, &colour, &bloom, &final_out,
+                &params,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &lpv_a,
+                &colour_ssr,
+                &bloom,
+                &final_out,
             ],
         );
 
@@ -401,10 +463,18 @@ impl Renderer {
             lpv_ba,
             shading_pipeline,
             shading_bg,
+            ssr_pipeline,
+            ssr_bg,
+            dof_pipeline,
+            dof_bg,
+            moblur_pipeline,
+            moblur_bg,
             taa_pipeline,
             taa_bg,
             bloom_pipeline,
             bloom_bg,
+            bloom2_pipeline,
+            bloom2_bg,
             post_pipeline,
             post_bg,
             debug_pipeline,
@@ -412,7 +482,16 @@ impl Renderer {
         }
     }
 
-    fn render(&mut self, frames: u32, exposure: f32, bloom_strength: f32, debug: u32) {
+    fn render(
+        &mut self,
+        frames: u32,
+        exposure: f32,
+        bloom_strength: f32,
+        debug: u32,
+        focus: f32,
+        dof_strength: f32,
+        motion_blur: f32,
+    ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
         let mut prev_jitter = [0.0; 2];
@@ -438,7 +517,7 @@ impl Renderer {
                 sun: [0.55, 0.8, 0.35, 2.2],
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
                 prev_misc: [prev_jitter[0], prev_jitter[1], 0.0, 0.0],
-                grid: [debug as f32, 0.0, 0.0, 0.0],
+                grid: [debug as f32, focus, dof_strength, motion_blur],
             };
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -494,6 +573,27 @@ impl Renderer {
             );
             self.pass(
                 &mut encoder,
+                "ssr",
+                &self.ssr_pipeline,
+                &self.ssr_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
+                "dof",
+                &self.dof_pipeline,
+                &self.dof_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
+                "moblur",
+                &self.moblur_pipeline,
+                &self.moblur_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
                 "taa",
                 &self.taa_pipeline,
                 &self.taa_bg,
@@ -504,6 +604,13 @@ impl Renderer {
                 "bloom",
                 &self.bloom_pipeline,
                 &self.bloom_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
+                "bloom2",
+                &self.bloom2_pipeline,
+                &self.bloom2_bg,
                 (self.width.div_ceil(8), self.height.div_ceil(8), 1),
             );
             self.pass(
@@ -597,8 +704,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut height = 720u32;
     let mut frames = 12u32;
     let mut exposure = 0.76f32;
-    let mut bloom_strength = 0.55f32;
+    let mut bloom_strength = 0.42f32;
     let mut debug = 0u32;
+    let mut focus = 4.1f32;
+    let mut dof_strength = 0.25f32;
+    let mut motion_blur = 0.03f32;
     let mut out = PathBuf::from("renders/poc.png");
 
     let mut args = std::env::args().skip(1);
@@ -610,6 +720,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--exposure" => exposure = args.next().ok_or("missing --exposure")?.parse()?,
             "--bloom" => bloom_strength = args.next().ok_or("missing --bloom")?.parse()?,
             "--debug" => debug = args.next().ok_or("missing --debug")?.parse()?,
+            "--focus" => focus = args.next().ok_or("missing --focus")?.parse()?,
+            "--dof" => dof_strength = args.next().ok_or("missing --dof")?.parse()?,
+            "--motion-blur" => motion_blur = args.next().ok_or("missing --motion-blur")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
         }
@@ -642,7 +755,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }))?;
 
     let mut renderer = Renderer::new(width, height, device, queue);
-    renderer.render(frames, exposure, bloom_strength, debug);
+    renderer.render(
+        frames,
+        exposure,
+        bloom_strength,
+        debug,
+        focus,
+        dof_strength,
+        motion_blur,
+    );
     let rgba = renderer.readback()?;
 
     if let Some(parent) = out.parent() {

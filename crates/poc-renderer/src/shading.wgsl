@@ -33,6 +33,20 @@ fn lpv_sample(p: vec3<f32>) -> vec3<f32> {
     return mix(y0, y1, f.z);
 }
 
+fn soft_shadow_fast(ro: vec3<f32>, rd: vec3<f32>) -> f32 {
+    var res = 1.0;
+    var t = 0.04;
+    for (var i = 0; i < 24; i = i + 1) {
+        let h = scene(ro + rd * t);
+        res = min(res, 9.0 * h / t);
+        t += clamp(h, 0.015, 0.32);
+        if (res < 0.01 || t > 7.0) {
+            break;
+        }
+    }
+    return clamp(res, 0.0, 1.0);
+}
+
 fn soft_shadow(ro: vec3<f32>, rd: vec3<f32>) -> f32 {
     var res = 1.0;
     var t = 0.04;
@@ -82,6 +96,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let emis = d.rgb;
     let sky_vis = d.a;
     let view = normalize(params.cam.xyz - p);
+    if (a.a > 6.5) {
+        let fres = pow(1.0 - max(dot(n, view), 0.0), 3.0);
+        let refr = sky_color(refract(-view, n, 0.72), sun_dir);
+        let env = sky_color(reflect(-view, n), sun_dir);
+        let hv = normalize(sun_dir + view);
+        let glint = pow(max(dot(n, hv), 0.0), 96.0) * 1.4;
+        let transmission = mix(refr, vec3<f32>(0.45, 0.8, 0.95), 0.55);
+        let glass = transmission * 0.7 + env * fres * 1.2
+            + vec3<f32>(0.03, 0.09, 0.12)
+            + sun_col * glint;
+        colour_out[idx] = vec4<f32>(glass + lpv_sample(p) * 0.18, 1.0);
+        return;
+    }
     let ndl = max(dot(n, sun_dir), 0.0);
     let shadow = soft_shadow(p + n * 0.012, sun_dir);
     let direct = albedo * sun_col * ndl * shadow;
@@ -106,9 +133,27 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let local = albedo * vec3<f32>(1.0, 0.34, 0.12) * max(dot(n, ldir), 0.0)
         * lsh * (1.0 / (1.0 + ldist * ldist * 0.22)) * 2.4;
 
+    // SpotLight / SpotShadow: analytic cone with an SDF shadow.
+    let spot_pos = vec3<f32>(-1.6, 2.1, 1.8);
+    let spot_dir = normalize(vec3<f32>(-0.1, 0.0, 0.0) - spot_pos);
+    let sp = spot_pos - p;
+    let sd = normalize(sp);
+    let sdist = length(sp);
+    let cone = smoothstep(0.52, 0.88, dot(-sd, spot_dir));
+    let ssh = soft_shadow_fast(p + n * 0.012, sd);
+    let spot = albedo * vec3<f32>(0.18, 0.62, 1.0) * max(dot(n, sd), 0.0)
+        * cone * ssh * (1.0 / (1.0 + sdist * sdist * 0.18)) * 2.0;
+
+    // OrthoShadow / fill: a second directional light with a soft analytic shadow.
+    let fill_dir = normalize(vec3<f32>(0.5, 0.55, -0.7));
+    let fsh = soft_shadow_fast(p + n * 0.012, fill_dir);
+    let fill = albedo * vec3<f32>(0.28, 0.34, 0.55)
+        * max(dot(n, fill_dir), 0.0) * fsh * 0.55;
+
     let rim = pow(1.0 - max(dot(n, view), 0.0), 3.0);
     let rim_col = vec3<f32>(0.15, 0.35, 0.55) * rim * (0.25 + 0.45 * sky_vis);
-    var col = direct + ambient + indirect + local + emis * 1.8 + sun_col * spec + reflection + rim_col;
+    var col = direct + ambient + indirect + local + spot + fill
+        + emis * 1.8 + sun_col * spec + reflection + rim_col;
 
     // Depth fog plus a warm/cool atmosphere tint.
     let depth = c.w;

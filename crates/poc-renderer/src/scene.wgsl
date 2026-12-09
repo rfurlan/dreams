@@ -79,8 +79,12 @@ fn floater_d(p: vec3<f32>) -> f32 {
     return d;
 }
 
+fn glass_d(p: vec3<f32>) -> f32 {
+    return sd_sphere(p - vec3<f32>(2.35, 0.55, 0.4), 0.38);
+}
+
 fn scene(p: vec3<f32>) -> f32 {
-    return min(ground_d(p), min(body_d(p), min(ribbon_d(p), min(splat_d(p), floater_d(p)))));
+    return min(ground_d(p), min(body_d(p), min(ribbon_d(p), min(splat_d(p), min(floater_d(p), glass_d(p))))));
 }
 
 fn material(p: vec3<f32>) -> Mat {
@@ -89,6 +93,11 @@ fn material(p: vec3<f32>) -> Mat {
     let dr = ribbon_d(p);
     let ds = splat_d(p);
     let df = floater_d(p);
+    let dgl = glass_d(p);
+
+    if (dgl <= dg && dgl <= db && dgl <= dr && dgl <= ds && dgl <= df) {
+        return Mat(vec3<f32>(0.45, 0.78, 0.9), 0.05, vec3<f32>(0.0), 7.0);
+    }
 
     if (df <= dg && df <= db && df <= dr && df <= ds) {
         var col = vec3<f32>(1.0, 0.55, 0.15);

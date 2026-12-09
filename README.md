@@ -15,11 +15,11 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
-| WGPU proof of concept | Multi-pass deferred renderer: brick bounds, GBuffer A-D, LPV, shadows, TAA, bloom/post |
-| Dreams-accurate reconstruction | Approximate core path; missing spot/ortho shadows, SSR/DOF, glass/portal, UI/VR |
-| Living renderer model | [`RENDERER.md`](RENDERER.md) documents the recovered pipeline and PoC mapping |
+| WGPU proof of concept | Deferred + SSR, DOF, motion blur, spot/fill shadows, glass, TAA, two-scale bloom/post |
+| Dreams feature match | Core opaque path matched at feature level; portal/transition/UI/VR and exact formats remain |
+| Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
 
-![WGPU deferred Dreams PoC](renders/2026-12-08_2124_multipass-deferred.png)
+![WGPU deferred Dreams PoC](renders/2026-12-09_0434_full-pipeline.png)
 
 ## Quick start
 
@@ -33,8 +33,9 @@ Only original code, notes, and tooling bootstrap files are published here.
 # 3. Render a timestamped PoC into renders/
 ./scripts/render.sh --width 1280 --height 720 --frames 16
 
-# 4. Inspect a pipeline stage
+# 4. Inspect a pipeline stage, or tune lens/lighting
 ./scripts/render.sh --debug 5 --width 480 --height 270
+./scripts/render.sh --focus 4.1 --dof 0.25 --motion-blur 0.03
 
 # 5. Run the checks
 cargo test -p dreams-poc-renderer
@@ -56,7 +57,7 @@ crates/poc-renderer/      headless WGPU SDF raymarcher
 renders/                  chronological render archive (see renders/README.md)
 docs/findings.md          package, shader, and renderer notes
 docs/pipeline-map.md      Ghidra-backed frame pipeline and anchors
-renders/2026-12-08_2123_pipeline-debug-montage.png
+renders/2026-12-09_0423_pipeline-debug-montage-v1.png
   G-buffer / LPV / bloom / final montage (see renders/README.md)
 tools/                    third-party installs (gitignored)
 work/                     extracted game data and analysis output (gitignored)

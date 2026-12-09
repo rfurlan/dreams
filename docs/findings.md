@@ -179,9 +179,10 @@ under `data/dev_levels` are development levels, not renderer code.
 - conservative brick distance grid over an SDF/CSG scene;
 - GBuffer A (albedo/material), B (normal/roughness), C (world/depth), D (emissive/AO);
 - LPV inject + 12 propagation iterations with trilinear lookup;
-- SDF sun shadow, local shadowed light, 5-direction sky visibility;
-- TAA history, bloom, ACES/contrast/saturation/vignette/grain;
-- PNG readback (`renders/2026-12-08_2124_multipass-deferred.png`) and debug views (`--debug 1..7`).
+- SDF sun, spot and fill shadows, 5-direction sky visibility;
+- SSR, depth-based DOF, motion blur, glass material;
+- TAA history, two-scale bloom, ACES/contrast/saturation/vignette/grain;
+- PNG readback (`renders/2026-12-09_0434_full-pipeline.png`) and debug views (`--debug 1..7`).
 
 It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
 [`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.
