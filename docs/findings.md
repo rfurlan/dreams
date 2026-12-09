@@ -459,3 +459,16 @@ An official 4K Dreams screenshot was downloaded locally to
 useful for palette/fog/flecks style, but it has no known camera or level metadata and
 therefore cannot validate the HSMB alpha-to-UV transform. The file remains under
 `work/` and is not committed.
+
+### 9.9 HSMB UV shader evidence (2026-12-09)
+A GCN disassembler was built locally from `antrusd/freegnm` (`gcn-dis`) and run against
+the brushstroke shader. `dd.shaders` record 240 at `0x13FCC8` (3152 bytes, hash
+`0x68E420E9D91D69E2`) contains an OrbShdr-compatible interface table with
+`VS.m_PosBS`, `VS.m_CentreAndHeightBS`, `VS.m_UVSlice`, `VS.m_Colour`,
+`VS.m_Packed_Notinterp`, `VS.m_CameraPosBS`, `VS.m_Pos` and `VS.m_SliceIndex`.
+Its code begins at `0x140000`; the disassembly exports `param0..6` plus positions.
+The export-to-interface index map and the packed 8-byte HSMB attribute decoding are not
+yet resolved. The current per-mesh local-bounds UV mapping is therefore an asset-driven
+approximation, not a shader-confirmed transform. `psb-dis` rejects this record's
+OrbShdr metadata with an unsupported compiler type, so the interface-to-export table
+needs further recovery.
