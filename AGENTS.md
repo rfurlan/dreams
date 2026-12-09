@@ -67,8 +67,8 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
 - Deferred, multi-slice G-buffer pipeline: `GfxID_Shading_GBufferA/B/C/D`,
   `...MultiSlice`, `GfxID_Reflect_GBufferC`.
 - PoC coverage: complex gallery scene, GBuffer A-D, LPV, cone visibility, sun/spot/fill
-  shadows, SSR, screen-space glass, portal view, UI/alpha, DOF, motion blur, TAA,
-  two-scale bloom and post; see `RENDERER.md`.
+  shadows, SSR, screen-space glass, portal view, UI/alpha, transition, DOF, motion blur,
+  TAA, three-scale bloom and post; see `RENDERER.md`.
 - Voxel/CSG core: `src/gfx/csg/bricker2.cpp`, `chunk.cpp`, `sweep.cpp`, `brdf.cpp`;
   `Bricker2*` compute shaders; `.pssl` names `ps.start_voxelspace`,
   `ps.brick_index_bounds`, `ps.boundary_voxelspace_and_vsfs_lod0`, `ps.mdir_voxelspace`.

@@ -8,6 +8,7 @@ struct Params {
     misc: vec4<f32>,       // jitter.x, jitter.y (pixels), exposure, bloom
     prev_misc: vec4<f32>,  // previous jitter.x/y, frame, unused
     grid: vec4<f32>,       // spare
+    fx: vec4<f32>,         // transition amount, UI state, spare, spare
 };
 
 @group(0) @binding(0) var<uniform> params: Params;

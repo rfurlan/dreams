@@ -53,8 +53,9 @@ pass graph is explicit and every stage can be dumped.
 | DOF | `dof.wgsl` | depth-driven focus blur |
 | Motion blur | `moblur.wgsl` | camera and animated-orb motion vectors |
 | TAA | `taa.wgsl` | reprojection, 3x3 clamp, 0.86 history blend |
-| Bloom | `bloom.wgsl` + `bloom2.wgsl` | near + wide thresholded blur |
+| Bloom | `bloom.wgsl` + `bloom2.wgsl` + `bloom3.wgsl` | near/wide/ultra thresholded blur |
 | Post | `post.wgsl` | ACES, contrast, saturation, vignette, grain |
+| Transition | `transition.wgsl` | diagonal wipe against the previous TAA frame |
 | UI/alpha | `ui.wgsl` | frame, thermometer bar, status dot overlay |
 | Debug | `debug.wgsl` | G-buffer / LPV / bloom / shaded views |
 
@@ -83,15 +84,15 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 | Glass | screen-space refraction/reflection | implemented (screen-space) |
 | Portal | second camera view + disc composite | implemented |
 | UI / Alpha | procedural frame/thermometer overlay | implemented (approximate) |
-| Grade / bloom / post | ACES, two-scale bloom, saturation, grain, vignette | implemented |
+| Transition | diagonal wipe against previous frame | implemented (approximate) |
+| Grade / bloom / post | ACES, three-scale bloom, saturation, grain, vignette | implemented |
 | TAA | motion reprojection + neighbourhood clamp | implemented |
-| Transition | not implemented | missing |
 | Photo mode | post/readback only | partial |
 | VR / multi-slice | not implemented | missing |
 | Panorama / Screen layer | not implemented | missing |
 
-We can reasonably assert a **feature-level match for the core Dreams renderer plus portal
-and UI layers**. This is not binary, asset, or pixel-format fidelity: the scene is
+We can reasonably assert a **feature-level match for the core Dreams renderer plus portal,
+UI, and transition layers**. This is not binary, asset, or pixel-format fidelity: the scene is
 synthetic and exact GBuffer/Hull encodings remain unknown.
 
 ## 3. Scene
@@ -124,21 +125,25 @@ Options:
 | `--dof` | 0.3 | DOF strength |
 | `--motion-blur` | 0.03 | motion-blur strength |
 | `--ui` | off | enable the alpha/UI overlay |
+| `--transition` | 0.0 | diagonal wipe amount against the previous frame |
 | `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
 ## 5. Verification
 
-![PoC render](renders/2026-12-09_0454_all-features.png)
+![PoC render](renders/2026-12-09_0458_all-features.png)
 
-![UI overlay](renders/2026-12-09_0454_all-features-ui.png)
+![UI overlay](renders/2026-12-09_0458_all-features-ui.png)
 
-![Pipeline debug montage](renders/2026-12-09_0455_pipeline-debug-montage.png)
+![Transition](renders/2026-12-09_0458_transition.png)
 
-- Final render: `renders/2026-12-09_0454_all-features.png`, 1280x720, 16 TAA frames,
-  NVIDIA RTX 2070 Vulkan, ~10 s.
-- UI variant: `renders/2026-12-09_0454_all-features-ui.png`.
-- Updated montage: `renders/2026-12-09_0455_pipeline-debug-montage.png`.
+![Pipeline debug montage](renders/2026-12-09_0459_pipeline-debug-montage.png)
+
+- Final render: `renders/2026-12-09_0458_all-features.png`, 1280x720, 16 TAA frames,
+  NVIDIA RTX 2070 Vulkan, ~9 s.
+- UI variant: `renders/2026-12-09_0458_all-features-ui.png`.
+- Transition variant: `renders/2026-12-09_0458_transition.png`.
+- Final montage: `renders/2026-12-09_0459_pipeline-debug-montage.png`.
 - Debug views confirmed: albedo/material, normal/roughness, depth, sky visibility,
   LPV RGB, bloom, post-SSR shading and final composite.
 - `cargo test -p dreams-poc-renderer` parses every WGSL module with `naga`.
@@ -153,8 +158,9 @@ Options:
 - Glass is screen-space refractive; it does not trace the true back surface.
 - Portal uses a second camera and a disc mask, not the game's portal/transition graph.
 - Motion blur reflects camera and one animated object; full object velocity is not modeled.
-- Bloom is two-scale, not the ten-level Dreams pyramid.
-- Transition, photo capture, panorama/screen layers and VR/multi-slice remain missing.
+- Bloom is three-scale, not the ten-level Dreams pyramid.
+- Photo capture, panorama/screen layers and VR/multi-slice remain missing.
+- Transition is a screen wipe, not the game's transition graph.
 - Lighting is analytic SDF shadowing, not the game's shadow data layouts.
 
 ## 7. Log
@@ -165,4 +171,4 @@ Options:
   bloom, post, debug views.
 - 2026-12-08: SSR, DOF, motion blur, spot/fill shadows, glass, two-scale bloom.
 - 2026-12-09: complex gallery scene, screen-space glass refraction, portal camera/composite,
-  animated orb with per-frame bricks, UI/alpha overlay.
+  animated orb with per-frame bricks, UI/alpha overlay, transition wipe, three-scale bloom.

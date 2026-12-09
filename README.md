@@ -15,11 +15,11 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
-| WGPU proof of concept | Complex scene: portal, glass refraction, SSR, DOF, motion blur, spot/fill shadows, UI overlay, TAA, two-scale bloom |
-| Dreams feature match | Core + portal/UI matched at feature level; transition/photo/VR/multi-slice and exact formats remain |
+| WGPU proof of concept | Complex scene: portal, glass refraction, SSR, DOF, motion blur, spot/fill shadows, UI/alpha, transition, TAA, three-scale bloom |
+| Dreams feature match | Core + portal/UI/transition matched at feature level; photo/VR/multi-slice/panorama and exact formats remain |
 | Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
 
-![WGPU deferred Dreams PoC](renders/2026-12-09_0454_all-features.png)
+![WGPU deferred Dreams PoC](renders/2026-12-09_0458_all-features-ui.png)
 
 ## Quick start
 
@@ -36,6 +36,7 @@ Only original code, notes, and tooling bootstrap files are published here.
 # 4. Inspect a pipeline stage, or tune lens/lighting
 ./scripts/render.sh --debug 5 --width 480 --height 270
 ./scripts/render.sh --focus 4.7 --dof 0.3 --motion-blur 0.03 --ui
+./scripts/render.sh --transition 0.45 --ui
 
 # 5. Run the checks
 cargo test -p dreams-poc-renderer

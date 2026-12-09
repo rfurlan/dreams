@@ -17,6 +17,10 @@ YYYY-MM-DD_HHMM_<slug>.png
 | `2026-12-09_0454_all-features.png` | 2026-12-09 04:54 | 1280x720, 16 frames | Complex gallery scene: portal, glass, SSR, DOF, motion blur, shadows, LPV |
 | `2026-12-09_0454_all-features-ui.png` | 2026-12-09 04:54 | 1280x720, 16 frames | Same frame with alpha/UI overlay (`--ui`) |
 | `2026-12-09_0455_pipeline-debug-montage.png` | 2026-12-09 04:55 | 480x270 per tile, 4 frames | Complex-scene G-buffer/LPV/bloom/shaded/final montage |
+| `2026-12-09_0458_all-features.png` | 2026-12-09 04:58 | 1280x720, 16 frames | Final complex scene: portal, glass, SSR, transition off, three-scale bloom |
+| `2026-12-09_0458_all-features-ui.png` | 2026-12-09 04:58 | 1280x720, 16 frames | Final complex scene with UI/alpha overlay |
+| `2026-12-09_0458_transition.png` | 2026-12-09 04:58 | 1280x720, 16 frames | Diagonal transition wipe at 0.45 |
+| `2026-12-09_0459_pipeline-debug-montage.png` | 2026-12-09 04:59 | 480x270 per tile, 4 frames | Final G-buffer/LPV/bloom/shaded/final/UI montage |
 
 Reproduce the latest:
 

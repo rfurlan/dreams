@@ -25,9 +25,11 @@ const SSR: &str = include_str!("ssr.wgsl");
 const GLASS: &str = include_str!("glass.wgsl");
 const PORTAL: &str = include_str!("portal.wgsl");
 const UI: &str = include_str!("ui.wgsl");
+const TRANSITION: &str = include_str!("transition.wgsl");
 const DOF: &str = include_str!("dof.wgsl");
 const MOBLUR: &str = include_str!("moblur.wgsl");
 const BLOOM2: &str = include_str!("bloom2.wgsl");
+const BLOOM3: &str = include_str!("bloom3.wgsl");
 
 const GRID: [u32; 3] = [16, 8, 16];
 const BOUNDS_MIN: [f32; 3] = [-5.0, -2.0, -5.0];
@@ -55,6 +57,7 @@ struct Params {
     misc: [f32; 4],
     prev_misc: [f32; 4],
     grid: [f32; 4],
+    fx: [f32; 4],
 }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
@@ -257,7 +260,6 @@ struct Renderer {
     portal_colour: wgpu::Buffer,
     history: wgpu::Buffer,
     taa_out: wgpu::Buffer,
-    final_out: wgpu::Buffer,
     gbuffer_pipeline: wgpu::ComputePipeline,
     gbuffer_bg: wgpu::BindGroup,
     gbuffer_portal_bg: wgpu::BindGroup,
@@ -275,6 +277,9 @@ struct Renderer {
     glass_bg: wgpu::BindGroup,
     portal_pipeline: wgpu::ComputePipeline,
     portal_bg: wgpu::BindGroup,
+    transition_pipeline: wgpu::ComputePipeline,
+    transition_bg: wgpu::BindGroup,
+    transition_out: wgpu::Buffer,
     ui_pipeline: wgpu::ComputePipeline,
     ui_bg: wgpu::BindGroup,
     ui_out: wgpu::Buffer,
@@ -288,6 +293,8 @@ struct Renderer {
     bloom_bg: wgpu::BindGroup,
     bloom2_pipeline: wgpu::ComputePipeline,
     bloom2_bg: wgpu::BindGroup,
+    bloom3_pipeline: wgpu::ComputePipeline,
+    bloom3_bg: wgpu::BindGroup,
     post_pipeline: wgpu::ComputePipeline,
     post_bg: wgpu::BindGroup,
     debug_pipeline: wgpu::ComputePipeline,
@@ -381,6 +388,7 @@ impl Renderer {
         let colour_glass = storage_buffer(&device, "colour_glass", pixel_bytes);
         let colour_portal = storage_buffer(&device, "colour_portal", pixel_bytes);
         let portal_colour = storage_buffer(&device, "portal_colour", pixel_bytes);
+        let transition_out = storage_buffer(&device, "transition_out", pixel_bytes);
         let ui_out = storage_buffer(&device, "ui_out", pixel_bytes);
         let dof_out = storage_buffer(&device, "dof_out", pixel_bytes);
         let moblur_out = storage_buffer(&device, "moblur_out", pixel_bytes);
@@ -388,6 +396,7 @@ impl Renderer {
         let taa_out = storage_buffer(&device, "taa_out", pixel_bytes);
         let bloom = storage_buffer(&device, "bloom", pixel_bytes);
         let bloom2 = storage_buffer(&device, "bloom2", pixel_bytes);
+        let bloom3 = storage_buffer(&device, "bloom3", pixel_bytes);
         let final_out = storage_buffer(&device, "final_out", pixel_bytes);
         let lpv_a = storage_buffer(&device, "lpv_a", lpv_bytes);
         let lpv_b = storage_buffer(&device, "lpv_b", lpv_bytes);
@@ -512,12 +521,25 @@ impl Renderer {
             ],
         );
 
+        let transition_pipeline = compute_pipeline(
+            &device,
+            "transition",
+            program(&[COMMON, TRANSITION]),
+            "main",
+        );
+        let transition_bg = bind_group(
+            &device,
+            "transition",
+            &transition_pipeline.get_bind_group_layout(0),
+            &[&params, &final_out, &history, &transition_out],
+        );
+
         let ui_pipeline = compute_pipeline(&device, "ui", program(&[COMMON, UI]), "main");
         let ui_bg = bind_group(
             &device,
             "ui",
             &ui_pipeline.get_bind_group_layout(0),
-            &[&params, &final_out, &ui_out],
+            &[&params, &transition_out, &ui_out],
         );
 
         let dof_pipeline = compute_pipeline(&device, "dof", program(&[COMMON, DOF]), "main");
@@ -562,6 +584,14 @@ impl Renderer {
             &[&params, &bloom, &bloom2],
         );
 
+        let bloom3_pipeline =
+            compute_pipeline(&device, "bloom3", program(&[COMMON, BLOOM3]), "main");
+        let bloom3_bg = bind_group(
+            &device,
+            "bloom3",
+            &bloom3_pipeline.get_bind_group_layout(0),
+            &[&params, &bloom2, &bloom3],
+        );
         let post_pipeline =
             compute_pipeline(&device, "post", program(&[COMMON, SCENE, POST]), "main");
         let post_bg = bind_group(
@@ -602,7 +632,6 @@ impl Renderer {
             portal_colour,
             history,
             taa_out,
-            final_out,
             gbuffer_pipeline,
             gbuffer_bg,
             gbuffer_portal_bg,
@@ -620,6 +649,9 @@ impl Renderer {
             glass_bg,
             portal_pipeline,
             portal_bg,
+            transition_pipeline,
+            transition_bg,
+            transition_out,
             ui_pipeline,
             ui_bg,
             ui_out,
@@ -633,6 +665,8 @@ impl Renderer {
             bloom_bg,
             bloom2_pipeline,
             bloom2_bg,
+            bloom3_pipeline,
+            bloom3_bg,
             post_pipeline,
             post_bg,
             debug_pipeline,
@@ -650,6 +684,7 @@ impl Renderer {
         dof_strength: f32,
         motion_blur: f32,
         ui: bool,
+        transition: f32,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
@@ -680,6 +715,7 @@ impl Renderer {
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
                 prev_misc: [prev_jitter[0], prev_jitter[1], 0.0, 0.0],
                 grid: [debug as f32, focus, dof_strength, motion_blur],
+                fx: [transition, 0.0, 0.0, 0.0],
             };
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -694,6 +730,7 @@ impl Renderer {
                 misc: [0.0, 0.0, exposure, bloom_strength],
                 prev_misc: [0.0, 0.0, 0.0, 0.0],
                 grid: [0.0, focus, dof_strength, motion_blur],
+                fx: [0.0, 0.0, 0.0, 0.0],
             };
             self.queue
                 .write_buffer(&self.portal_params, 0, bytemuck::bytes_of(&portal_params));
@@ -826,6 +863,13 @@ impl Renderer {
             );
             self.pass(
                 &mut encoder,
+                "bloom3",
+                &self.bloom3_pipeline,
+                &self.bloom3_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
                 "post",
                 &self.post_pipeline,
                 &self.post_bg,
@@ -840,6 +884,13 @@ impl Renderer {
                     (self.width.div_ceil(8), self.height.div_ceil(8), 1),
                 );
             }
+            self.pass(
+                &mut encoder,
+                "transition",
+                &self.transition_pipeline,
+                &self.transition_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
             if ui {
                 self.pass(
                     &mut encoder,
@@ -931,6 +982,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut dof_strength = 0.3f32;
     let mut motion_blur = 0.03f32;
     let mut ui = false;
+    let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
 
     let mut args = std::env::args().skip(1);
@@ -946,6 +998,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--dof" => dof_strength = args.next().ok_or("missing --dof")?.parse()?,
             "--motion-blur" => motion_blur = args.next().ok_or("missing --motion-blur")?.parse()?,
             "--ui" => ui = true,
+            "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
         }
@@ -987,11 +1040,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         dof_strength,
         motion_blur,
         ui,
+        transition,
     );
     let rgba = renderer.readback(if ui {
         &renderer.ui_out
     } else {
-        &renderer.final_out
+        &renderer.transition_out
     })?;
 
     if let Some(parent) = out.parent() {
@@ -1051,7 +1105,12 @@ mod tests {
             ("dof", super::program(&[super::COMMON, super::DOF])),
             ("moblur", super::program(&[super::COMMON, super::MOBLUR])),
             ("bloom2", super::program(&[super::COMMON, super::BLOOM2])),
+            ("bloom3", super::program(&[super::COMMON, super::BLOOM3])),
             ("ui", super::program(&[super::COMMON, super::UI])),
+            (
+                "transition",
+                super::program(&[super::COMMON, super::TRANSITION]),
+            ),
         ]
     }
 
