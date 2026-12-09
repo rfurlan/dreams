@@ -486,3 +486,12 @@ needs further recovery.
 The code export is `param4 = (v0, v1, v2, v14)`, consistent with a three-component
 UV+slice semantic. The packed HSMB attribute/register decode and pixel validation remain
 open; the parser records this as an inference, not a validated transform.
+
+### 9.11 param4 contradiction (2026-12-09)
+The custom OrbShdr table parser currently maps `VS.m_UVSlice` to `param4` by
+interface order, but the GCN code loads `v[0:2]` with
+`buffer_load_dwordx3 ... idxen` and exports
+`param4 = (position.x, position.y, position.z, colour_byte)`. That is a position/packed
+export, not a UV+slice value. Therefore the name-order mapping is **not confirmed** and
+must not be used as the UV formula. The export semantic table needs to be recovered from
+the OrbShdr metadata before implementing the param formula.

@@ -70,7 +70,7 @@ def main() -> int:
             "table_entry": 5,
             "export_index": uv_entry["export_index"] if uv_entry else None,
             "export": f"param{uv_entry['export_index']}" if uv_entry else None,
-            "confidence": "inferred from interface order and packed high byte; not yet pixel-validated",
+            "confidence": "inferred from interface order; contradicted by code inspection (param4 is a position/packed export); not used for rendering",
         },
     }
     out.parent.mkdir(parents=True, exist_ok=True)
