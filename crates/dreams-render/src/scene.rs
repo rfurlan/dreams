@@ -329,6 +329,20 @@ fn parse_op(op: &OpFile) -> Result<Edit> {
                 minor: op.params[1],
             }
         }
+        "ring_xy" => {
+            require_len(&op.params, "ring_xy", 2)?;
+            SdfPrimitive::RingXy {
+                major: op.params[0],
+                minor: op.params[1],
+            }
+        }
+        "disc_xy" => {
+            require_len(&op.params, "disc_xy", 2)?;
+            SdfPrimitive::DiscXy {
+                radius: op.params[0],
+                thickness: op.params[1],
+            }
+        }
         "capsule" => {
             require_len(&op.params, "capsule", 7)?;
             SdfPrimitive::Capsule {
@@ -386,6 +400,8 @@ fn primitive_param_count(primitive: &SdfPrimitive) -> usize {
         SdfPrimitive::Sphere { .. } => 1,
         SdfPrimitive::Box { .. } => 3,
         SdfPrimitive::Torus { .. } => 2,
+        SdfPrimitive::RingXy { .. } => 2,
+        SdfPrimitive::DiscXy { .. } => 2,
         SdfPrimitive::Capsule { .. } => 7,
         SdfPrimitive::Plane { .. } => 4,
     }
@@ -399,6 +415,12 @@ fn primitive_params_valid(primitive: &SdfPrimitive) -> bool {
         }
         SdfPrimitive::Torus { major, minor } => {
             *major > 0.0 && *minor > 0.0 && major.is_finite() && minor.is_finite()
+        }
+        SdfPrimitive::RingXy { major, minor } => {
+            *major > 0.0 && *minor > 0.0 && major.is_finite() && minor.is_finite()
+        }
+        SdfPrimitive::DiscXy { radius, thickness } => {
+            *radius > 0.0 && *thickness > 0.0 && radius.is_finite() && thickness.is_finite()
         }
         SdfPrimitive::Capsule { a, b, radius } => {
             *radius > 0.0 && radius.is_finite() && a.iter().chain(b).all(|v| v.is_finite())

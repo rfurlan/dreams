@@ -361,3 +361,14 @@ point. GBuffer albedo alpha carries the shadow term; the deferred shader combine
 ambient, a warm sun, rim and distance fog. POC exposure/bloom (`0.76` / `0.42`) are used
 for the gallery comparison. This is still a feature-level approximation: it does not
 include Dreams' sky textures, SH/reflection probes, portal/glass/SSR, or its exact grade.
+
+
+### Portal/gate and neon approximation (2026-12-09)
+
+`RingXy` and `DiscXy` primitives reconstruct the POC gate at `(0, 0.05, -3.15)`:
+a `1.9/0.12` magenta ring plus a `1.72/0.09` portal disc. Material 6 (gate), 7
+(portal) and 8 (neon ribbon) feed an emissive GBuffer aux target; deferred shading adds
+the emissive term and bloom resolves it. Fleck sampling skips materials 6–8 so the
+emissive surfaces remain clean. The structural volume is 192³ for the thin gate. This is
+still geometry-only: the portal interior is a shaded disc, not a second camera view,
+and Dreams' star/transition portal graph is not implemented.

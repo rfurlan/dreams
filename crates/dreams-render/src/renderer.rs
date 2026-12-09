@@ -488,6 +488,16 @@ impl Frame {
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                     count: None,
                 },
@@ -511,6 +521,10 @@ impl Frame {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_aux_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
                     resource: wgpu::BindingResource::Sampler(&deferred_sampler),
                 },
             ],
@@ -551,7 +565,7 @@ impl Frame {
             cache: None,
         });
 
-        let volume_resolution = 128u32;
+        let volume_resolution = 192u32;
         let volume_data = build_sdf_volume(
             &scene.edit_list,
             scene.tree.config.bounds,

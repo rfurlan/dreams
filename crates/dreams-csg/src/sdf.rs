@@ -72,6 +72,14 @@ pub fn primitive_distance(primitive: &SdfPrimitive, p: [f32; 3]) -> f32 {
             let radial = (p[0] * p[0] + p[2] * p[2]).sqrt() - major;
             (radial * radial + p[1] * p[1]).sqrt() - minor
         }
+        SdfPrimitive::RingXy { major, minor } => {
+            let radial = (p[0] * p[0] + p[1] * p[1]).sqrt() - major;
+            (radial * radial + p[2] * p[2]).sqrt() - minor
+        }
+        SdfPrimitive::DiscXy { radius, thickness } => {
+            let disc = (p[0] * p[0] + p[1] * p[1]).sqrt() - radius;
+            disc.max(p[2].abs() - thickness)
+        }
         SdfPrimitive::Capsule { a, b, radius } => {
             let pa = sub(p, a);
             let ba = sub(b, a);
@@ -218,6 +226,13 @@ pub fn primitive_bounds(primitive: &SdfPrimitive) -> Aabb {
             let radius = major + minor;
             Aabb::new([-radius, -minor, -radius], [radius, minor, radius])
         }
+        SdfPrimitive::RingXy { major, minor } => {
+            let radius = major + minor;
+            Aabb::new([-radius, -radius, -minor], [radius, radius, minor])
+        }
+        SdfPrimitive::DiscXy { radius, thickness } => {
+            Aabb::new([-radius, -radius, -thickness], [radius, radius, thickness])
+        }
         SdfPrimitive::Capsule { a, b, radius } => Aabb::new(
             [
                 a[0].min(b[0]) - radius,
@@ -306,9 +321,29 @@ mod tests {
             offset: [0.0; 3],
             material: 2,
         }]);
+        let ring_sdf = EditList::new(vec![Edit {
+            op: SdfOp::Union,
+            primitive: SdfPrimitive::RingXy {
+                major: 1.0,
+                minor: 0.1,
+            },
+            offset: [0.0; 3],
+            material: 3,
+        }]);
+        let disc_sdf = EditList::new(vec![Edit {
+            op: SdfOp::Union,
+            primitive: SdfPrimitive::DiscXy {
+                radius: 0.8,
+                thickness: 0.05,
+            },
+            offset: [0.0; 3],
+            material: 4,
+        }]);
         for point in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.2, 0.4, 0.5]] {
             assert!(box_sdf.distance(point).is_finite());
             assert!(torus_sdf.distance(point).is_finite());
+            assert!(ring_sdf.distance(point).is_finite());
+            assert!(disc_sdf.distance(point).is_finite());
         }
     }
 

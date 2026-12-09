@@ -21,8 +21,8 @@ code, tests, notes and tooling bootstrap files are published here.
 The active work is a port, not an art-direction exercise. GNF/HSMB tables, CSG edits,
 Bricker2/Hull cubes, the Hilbert Fleck sampler and the WGPU GBuffer/deferred/bloom/post
 path are implemented, with the structural pass now using a trilinear SDF volume rather
-than Hull cube proxies, and the deferred pass adding a procedural sky/sun-shadow lighting
-model. LPV, TAA, the real UGC edit list, HSMB vertex semantics and the
+than Hull cube proxies, the deferred pass adding a procedural sky/sun-shadow lighting
+model, and a ring/disc portal with emissive neon. LPV, TAA, the real UGC edit list, HSMB vertex semantics and the
 shader-name hash map remain open; the port falls back to explicitly labelled authored
 scenes where the real container is unresolved.
 

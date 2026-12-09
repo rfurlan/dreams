@@ -101,6 +101,9 @@ impl FleckSampler {
                     if sample.distance.abs() > spacing * 0.35 {
                         continue;
                     }
+                    if sample.material >= 6 {
+                        continue;
+                    }
                     let normal = tree.sdf.normal(p, 0.008);
                     let tangent = rotate_tangent(
                         tangent_for(normal),

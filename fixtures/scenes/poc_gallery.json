@@ -137,7 +137,7 @@
           -2.2,
           0.09
         ],
-        "material": 2
+        "material": 8
       },
       {
         "op": "union",
@@ -258,6 +258,34 @@
           0.8
         ],
         "material": 3
+      },
+      {
+        "op": "union",
+        "kind": "disc_xy",
+        "params": [
+          1.72,
+          0.09
+        ],
+        "offset": [
+          0.0,
+          0.05,
+          -3.15
+        ],
+        "material": 7
+      },
+      {
+        "op": "union",
+        "kind": "ring_xy",
+        "params": [
+          1.9,
+          0.12
+        ],
+        "offset": [
+          0.0,
+          0.05,
+          -3.15
+        ],
+        "material": 6
       }
     ]
   },

@@ -1,7 +1,8 @@
 @group(0) @binding(0) var albedo_tex: texture_2d<f32>;
 @group(0) @binding(1) var normal_tex: texture_2d<f32>;
 @group(0) @binding(2) var world_tex: texture_2d<f32>;
-@group(0) @binding(3) var gbuffer_sampler: sampler;
+@group(0) @binding(3) var aux_tex: texture_2d<f32>;
+@group(0) @binding(4) var gbuffer_sampler: sampler;
 @group(1) @binding(0) var<uniform> camera: Camera;
 
 struct VOut {
@@ -92,6 +93,8 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
     let rim = pow(1.0 - abs(dot(n, view)), 2.4);
     var colour = albedo.rgb * (sky_ambient * 0.48 + sun_radiance * diffuse * 1.55);
     colour += sky_ambient * rim * 0.22;
+    let emissive = textureSample(aux_tex, gbuffer_sampler, in.uv).rgb;
+    colour += emissive * 1.8;
     let fog = 1.0 - exp(-length(world.xyz - camera.eye.xyz) * 0.012);
     colour = mix(colour, sky_radiance(-direction) * 0.7, fog * 0.25);
     return vec4<f32>(colour, 1.0);

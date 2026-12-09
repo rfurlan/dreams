@@ -17,6 +17,16 @@ pub enum SdfPrimitive {
         major: f32,
         minor: f32,
     },
+    #[serde(rename = "ring_xy")]
+    RingXy {
+        major: f32,
+        minor: f32,
+    },
+    #[serde(rename = "disc_xy")]
+    DiscXy {
+        radius: f32,
+        thickness: f32,
+    },
     Capsule {
         a: [f32; 3],
         b: [f32; 3],

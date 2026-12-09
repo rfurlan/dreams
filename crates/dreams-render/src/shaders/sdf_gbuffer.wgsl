@@ -84,7 +84,26 @@ fn shadow_factor(p: vec3<f32>) -> f32 {
     return 1.0;
 }
 
+fn emission_colour(material: u32) -> vec3<f32> {
+    if (material == 6u) {
+        return vec3<f32>(1.0, 0.08, 0.65);
+    }
+    if (material == 7u) {
+        return vec3<f32>(0.008, 0.09, 0.24);
+    }
+    if (material == 8u) {
+        return vec3<f32>(0.0, 0.9, 1.0);
+    }
+    return vec3<f32>(0.0);
+}
+
 fn material_colour(material: u32) -> vec3<f32> {
+    if (material == 7u) {
+        return vec3<f32>(0.01, 0.025, 0.07);
+    }
+    if (material == 8u) {
+        return vec3<f32>(0.0, 0.35, 0.42);
+    }
     let palette = array<vec3<f32>, 6>(
         vec3<f32>(0.18, 0.20, 0.22),
         vec3<f32>(0.78, 0.31, 0.20),
@@ -150,12 +169,12 @@ fn fs(in: VOut) -> FOut {
     let nz = sample_volume(hit_point + vec3<f32>(0.0, 0.0, e)).x
         - sample_volume(hit_point - vec3<f32>(0.0, 0.0, e)).x;
     let normal = normalize(vec3<f32>(nx, ny, nz));
-    let material = u32(clamp(hit_sample.y, 0.0, 5.0));
+    let material = u32(clamp(hit_sample.y, 0.0, 8.0));
     let shadow = shadow_factor(hit_point + normal * 0.035);
     out.albedo = vec4<f32>(material_colour(material), shadow);
     out.normal_rough = vec4<f32>(normal, 0.65);
     out.world = vec4<f32>(hit_point, 1.0);
-    out.aux = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    out.aux = vec4<f32>(emission_colour(material), 1.0);
     let clip = camera.view_proj * vec4<f32>(hit_point, 1.0);
     out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
     return out;
