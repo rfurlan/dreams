@@ -25,6 +25,7 @@ const SSR: &str = include_str!("ssr.wgsl");
 const GLASS: &str = include_str!("glass.wgsl");
 const PORTAL: &str = include_str!("portal.wgsl");
 const UI: &str = include_str!("ui.wgsl");
+const SELECTION: &str = include_str!("selection.wgsl");
 const TRANSITION: &str = include_str!("transition.wgsl");
 const FLECK: &str = include_str!("fleck.wgsl");
 const VOXEL: &str = include_str!("voxel.wgsl");
@@ -518,6 +519,9 @@ struct Renderer {
     transition_pipeline: wgpu::ComputePipeline,
     transition_bg: wgpu::BindGroup,
     transition_out: wgpu::Buffer,
+    selection_pipeline: wgpu::ComputePipeline,
+    selection_bg: wgpu::BindGroup,
+    selection_out: wgpu::Buffer,
     fleck_pipeline: wgpu::RenderPipeline,
     fleck_bg: wgpu::BindGroup,
     fleck_vertex_buffer: wgpu::Buffer,
@@ -1054,6 +1058,7 @@ impl Renderer {
         let colour_portal = storage_buffer(&device, "colour_portal", pixel_bytes);
         let portal_colour = storage_buffer(&device, "portal_colour", pixel_bytes);
         let transition_out = storage_buffer(&device, "transition_out", pixel_bytes);
+        let selection_out = storage_buffer(&device, "selection_out", pixel_bytes);
         let ui_out = storage_buffer(&device, "ui_out", pixel_bytes);
         let dof_out = storage_buffer(&device, "dof_out", pixel_bytes);
         let moblur_out = storage_buffer(&device, "moblur_out", pixel_bytes);
@@ -1219,12 +1224,20 @@ impl Renderer {
             &[&params, &final_out, &history, &transition_out],
         );
 
+        let selection_pipeline =
+            compute_pipeline(&device, "selection", program(&[COMMON, SELECTION]), "main");
+        let selection_bg = bind_group(
+            &device,
+            "selection",
+            &selection_pipeline.get_bind_group_layout(0),
+            &[&params, &gbuf_a, &gbuf_c, &transition_out, &selection_out],
+        );
         let ui_pipeline = compute_pipeline(&device, "ui", program(&[COMMON, UI]), "main");
         let ui_bg = bind_group(
             &device,
             "ui",
             &ui_pipeline.get_bind_group_layout(0),
-            &[&params, &transition_out, &ui_out],
+            &[&params, &selection_out, &ui_out],
         );
 
         let dof_pipeline = compute_pipeline(&device, "dof", program(&[COMMON, DOF]), "main");
@@ -1370,6 +1383,9 @@ impl Renderer {
             transition_pipeline,
             transition_bg,
             transition_out,
+            selection_pipeline,
+            selection_bg,
+            selection_out,
             fleck_pipeline,
             fleck_bg,
             fleck_vertex_buffer,
@@ -1434,6 +1450,7 @@ impl Renderer {
         fleck_size: f32,
         fleck_proj: f32,
         fleck_prelit: f32,
+        selected: u32,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
@@ -1469,7 +1486,12 @@ impl Renderer {
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
                 prev_misc: [prev_jitter[0], prev_jitter[1], 0.0, 0.0],
                 grid: [debug as f32, focus, dof_strength, motion_blur],
-                fx: [transition, self.fleck_row_bytes as f32 / 16.0, stereo, 0.0],
+                fx: [
+                    transition,
+                    self.fleck_row_bytes as f32 / 16.0,
+                    stereo,
+                    selected as f32,
+                ],
                 fleck: [fleck_mix, fleck_size, fleck_proj, 1.0],
                 fleck2: [
                     fleck_prelit,
@@ -1786,6 +1808,13 @@ impl Renderer {
                 &self.transition_bg,
                 (self.width.div_ceil(8), self.height.div_ceil(8), 1),
             );
+            self.pass(
+                &mut encoder,
+                "selection",
+                &self.selection_pipeline,
+                &self.selection_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
             if ui {
                 self.pass(
                     &mut encoder,
@@ -1883,6 +1912,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fleck_size = 1.5f32;
     let mut fleck_proj = 2.0f32;
     let mut fleck_prelit = 0.0f32;
+    let mut selected = 2u32;
     let mut stereo = 0.0f32;
     let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
@@ -1907,6 +1937,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--fleck-proj" => fleck_proj = args.next().ok_or("missing --fleck-proj")?.parse()?,
             "--stereo" => stereo = 0.25,
             "--fleck-prelit" => fleck_prelit = 1.0,
+            "--select" => selected = args.next().ok_or("missing --select")?.parse()?,
             "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
@@ -1962,11 +1993,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fleck_size,
         fleck_proj,
         fleck_prelit,
+        selected,
     );
     let rgba = renderer.readback(if ui {
         &renderer.ui_out
     } else {
-        &renderer.transition_out
+        &renderer.selection_out
     })?;
 
     if let Some(parent) = out.parent() {

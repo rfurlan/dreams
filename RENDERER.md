@@ -80,6 +80,7 @@ pass graph is explicit and every stage can be dumped.
 | Motion blur | `moblur.wgsl` | camera and animated-orb motion vectors |
 | TAA | `taa.wgsl` | reprojection, 3x3 clamp, 0.86 history blend |
 | Bloom | `bloom.wgsl` + `bloom2.wgsl` + `bloom3.wgsl` | near/wide/ultra thresholded blur |
+| Selection | `selection.wgsl` | material bitfield edge/outline pass (`--select`) |
 | Post | `post.wgsl` | ACES, contrast, saturation, vignette, grain |
 | Transition | `transition.wgsl` | diagonal wipe against the previous TAA frame |
 | UI/alpha | `ui.wgsl` | frame, thermometer bar, status dot overlay |
@@ -112,6 +113,7 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 | Portal | second camera view + disc composite | implemented |
 | UI / Alpha | procedural frame/thermometer overlay | implemented (approximate) |
 | Transition | diagonal wipe against previous frame | implemented (approximate) |
+| SelectionEffect | material-bit edge/outline pass | implemented (approximate) |
 | Grade / bloom / post | ACES, three-scale bloom, saturation, grain, vignette | implemented |
 | TAA | motion reprojection + neighbourhood clamp | implemented |
 | Photo mode | clean still preset (`--photo`) | partial |
@@ -129,7 +131,7 @@ synthetic and exact GBuffer/Hull encodings remain unknown.
 `renderer_functions.csv` attributes functions to 8 `src/gfx` modules and 55 files:
 | Module | Functions | PoC status |
 |---|---:|---|
-| `src/gfx/draw` | 238 | Most feature families implemented or proxied; bokeh_render, selection, sticker, wipe, video-imposter and pixel-check still missing |
+| `src/gfx/draw` | 238 | Most feature families implemented or proxied; selection outline now covered; bokeh_render, sticker, wipe, video-imposter and pixel-check still missing |
 | `src/gfx/csg` | 77 | Brick bounds, SDF/CSG and voxel cube proxy; exact Bricker2/chunk/sweep encodings not |
 | `src/gfx/driver` | 12 | Frame graph/context mapped; not replicated |
 | `src/gfx/collision` | 8 | SDF scene queries only; collision system not |
@@ -177,6 +179,7 @@ Options:
 | `--ui` | off | enable the alpha/UI overlay |
 | `--fleck-mix` | 1.0 | `FleckMix` albedo blend |
 | `--fleck-prelit` | off | experimental `BrushstrokePreLitMesh` overlay |
+| `--select` | 2 | material ID for the selection outline |
 | `--fleck-size` | 1.5 | `BrushstrokeSizeBoost`-style world-size multiplier |
 | `--fleck-proj` | 2.0 | `BrushstrokeProjSize` minimum projected size |
 | `--photo` | off | clean still: no UI/transition/motion blur, reduced DOF |
@@ -203,6 +206,7 @@ Options:
 - Overdraw-coverage final: `renders/2026-12-09_1609_coverage-ui.png`.
 - Prelit variant: `renders/2026-12-09_1609_prelit-ui.png`.
 - Coverage debug view: `renders/2026-12-09_1609_coverage-debug.png`.
+- Selection outline: `renders/2026-12-09_1612_selection-ui.png`.
 - Photo preset: `renders/2026-12-09_0512_fleck-photo.png`.
 - Hull-equivalent voxel cube layer: `renders/2026-12-09_0517_voxel-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
@@ -258,4 +262,5 @@ Options:
   an optional object-order voxel cube layer. Fixed the Fleck row-stride indexing bug;
   the resolved image now shows the brush layer. Added a Z-distance auxiliary target and
   FleckMix valid gate from the `BrushstrokeMeshAlphaFromZ`/`FleckMixValidBitfield` path;
-  added coverage/overdraw accumulation and prelit overlay; debug modes 10/11.
+  added coverage/overdraw accumulation, prelit overlay, debug modes 10/11 and a
+  selection-bit outline pass.
