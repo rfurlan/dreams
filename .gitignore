@@ -1,0 +1,39 @@
+# Game source data: never commit
+/source/
+*.pkg
+*.pfs
+*.pfsc
+
+# Extracted / derived game data
+/work/
+/out/
+/extracted/
+*.elf
+*.prx
+*.gnf
+*.mp4
+*.aac
+*.zip
+*.fnt
+*.unimesh
+*.transx
+*.bsf
+*.plt
+*.shaders
+
+# Third-party tool installs (reproduced by scripts/setup-tools.sh)
+/tools/
+
+# .NET build output
+/extract/bin/
+/extract/obj/
+
+# Rust
+/target/
+**/*.rs.bk
+
+# Local scratch
+*.log
+*.ppm
+*.png
+!docs/*.png
