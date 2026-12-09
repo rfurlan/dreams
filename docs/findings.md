@@ -452,3 +452,10 @@ high-entropy `dat9` payloads remain opaque. Extracted packaged videos contain
 HSMB alpha-UV approximation is **not validated against a Dreams rendered frame**. A
 legally obtained local capture in `work/bench/` is required before claiming alpha/UV
 fidelity. See `benchmarks/README.md`.
+
+### 9.8 Public visual reference (2026-12-09)
+An official 4K Dreams screenshot was downloaded locally to
+`work/bench/dreams-reference-229383.jpg` (3840x2160 JPEG, UI/tutorial overlay). It is
+useful for palette/fog/flecks style, but it has no known camera or level metadata and
+therefore cannot validate the HSMB alpha-to-UV transform. The file remains under
+`work/` and is not committed.

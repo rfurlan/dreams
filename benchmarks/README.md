@@ -13,6 +13,14 @@ The repository only carries the extraction procedure and metadata.
   `gst-discoverer` reports it as invalid, so no frame can be decoded.
 - No gameplay screenshot or captured frame exists in the package tree.
 
+## Public visual reference (local only)
+
+- `work/bench/dreams-reference-229383.jpg`: official Dreams 4K screenshot downloaded from
+  pressakey/Media Molecule. SHA-256 is recorded with the local file. It contains the
+  Dreams UI/tutorial overlay and has no known camera/level metadata, so it is a **visual
+  style reference only**, not ground truth for HSMB alpha-to-UV.
+- Source page: `https://pressakey.com/gameinfos,3473,screenshots,,,Dreams,.html`
+
 ## Required capture
 
 Place a legally obtained PNG/EXR capture at `work/bench/dreams_frame.png` or
