@@ -183,7 +183,7 @@ under `data/dev_levels` are development levels, not renderer code.
 - SSR, depth-based DOF, motion blur, screen-space glass refraction;
 - portal camera/composite and UI/alpha overlay;
 - TAA history, two-scale bloom, ACES/contrast/saturation/vignette/grain;
-- PNG readback (`renders/2026-12-09_0508_fleck-final.png`) and debug views (`--debug 1..7`).
+- PNG readback (`renders/2026-12-09_0512_fleck-photo.png`) and debug views (`--debug 1..7`).
 
 It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
 [`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.

@@ -46,7 +46,7 @@ pass graph is explicit and every stage can be dumped.
 | Pass | WGSL | Reads / writes |
 |---|---|---|
 | Brick build (CPU) | — | conservative brick distance bounds, updated for the animated orb |
-| Fleck splats | `fleck.wgsl` | 21k surface samples -> instanced brush quads, stochastic discard, alpha coverage |
+| Fleck splats | `fleck.wgsl` | 21k brick-ordered surface samples -> instanced textured brush quads, stochastic discard, alpha coverage |
 | G-buffer | `gbuffer.wgsl` | A=albedo+material, B=normal+roughness, C=world+depth, D=emissive+AO, motion |
 | LPV inject | `lpv_inject.wgsl` | RGB flux at surface cells |
 | LPV propagate | `lpv_propagate.wgsl` | 12 ping-pong diffusion iterations |
@@ -76,7 +76,7 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 |---|---|---|
 | Bricker2 / chunk voxels | CPU brick bounds + GPU SDF trace | approximate |
 | Hull voxel cube raster | GBuffer ray trace; no cube emit/scan | simplified |
-| Fleck surface renderer | grid-sampled SDF surface points -> camera-facing alpha quads -> stochastic coverage + TAA | approximate |
+| Fleck surface renderer | brick-ordered SDF surface points -> camera-facing textured brush quads -> stochastic coverage + TAA | approximate (Morton/Hilbert proxy) |
 | Brushstroke / ModelBrushstroke | SDF capsule ribbons | approximate |
 | Shading GBuffer A-D | 4 storage buffers + motion | implemented |
 | SolidOcclusion / ConeTrace | 5-direction SDF sky visibility | approximate |
@@ -109,7 +109,8 @@ The complex gallery scene exercises the full PoC: a patterned ground, central SD
 sculpture on a pedestal, brushstroke ribbons, emissive splats, floating orbs, an animated
 orb, a screen-space refracting glass sphere, a mirror sphere, a portal gate ring, and
 background columns. The CPU surface sampler produces ~21,000 Flecks at 0.08 world
-spacing; each becomes an instanced alpha-tested brush quad. Scene SDFs exist in Rust
+spacing, sorted by brick + space-filling order (a Morton/Hilbert proxy); each becomes
+an instanced brush quad sampling a procedural 4x4 brush atlas. Scene SDFs exist in Rust
 (brick/Fleck builds) and WGSL (tracing/material lookup).
 
 ## 4. Running
@@ -134,24 +135,25 @@ Options:
 | `--dof` | 0.3 | DOF strength |
 | `--motion-blur` | 0.03 | motion-blur strength |
 | `--ui` | off | enable the alpha/UI overlay |
+| `--photo` | off | clean still: no UI/transition/motion blur, reduced DOF |
 | `--transition` | 0.0 | diagonal wipe amount against the previous frame |
 | `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck coverage |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
 ## 5. Verification
 
-![Fleck PoC render](renders/2026-12-09_0508_fleck-final.png)
+![Fleck photo](renders/2026-12-09_0512_fleck-photo.png)
 
-![Fleck UI overlay](renders/2026-12-09_0508_fleck-final-ui.png)
+![Fleck UI overlay](renders/2026-12-09_0512_fleck-ui.png)
 
-![Isolated Fleck layer](renders/2026-12-09_0509_fleck-layer.png)
+![Isolated textured Fleck layer](renders/2026-12-09_0513_fleck-layer.png)
 
 ![Transition](renders/2026-12-09_0458_transition.png)
 
-- Fleck final: `renders/2026-12-09_0508_fleck-final.png`, 1280x720, 16 TAA frames,
+- Photo capture: `renders/2026-12-09_0512_fleck-photo.png`, 1280x720, 16 TAA frames,
   NVIDIA RTX 2070 Vulkan, ~10 s.
-- UI variant: `renders/2026-12-09_0508_fleck-final-ui.png`.
-- Isolated Fleck coverage: `renders/2026-12-09_0509_fleck-layer.png`.
+- UI variant: `renders/2026-12-09_0512_fleck-ui.png`.
+- Isolated textured Fleck coverage: `renders/2026-12-09_0513_fleck-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
 - Debug views confirmed: albedo/material, normal/roughness, depth, sky visibility,
   LPV RGB, bloom, post-SSR shading and final composite.
@@ -160,9 +162,10 @@ Options:
 
 ## 6. Remaining gaps and fidelity risks
 
-- Flecks are sampled on a regular SDF grid, not from Hilbert-ordered SDF bricks; the
-  artist brush texture atlas and alpha-to-coverage path are approximated by procedural
-  quads and stochastic discard.
+- Flecks are sampled on a regular SDF grid, then sorted by brick + Morton order; this is
+  not the game's SVO/Hilbert surface sampler.
+- The brush atlas is procedural (4x4 patterns), not the artist-authored fleck atlas;
+  alpha coverage uses stochastic discard, not MSAA alpha-to-coverage.
 - Structural geometry is still SDF-raymarched; the shipped cube/brick object-order path
   and Hull key format are not replicated.
 - Exact `GBufferA/B/C/D` channel packing and multi-slice layout are unknown.
@@ -173,7 +176,8 @@ Options:
 - Portal uses a second camera and a disc mask, not the game's portal/transition graph.
 - Motion blur reflects camera and one animated object; full object velocity is not modeled.
 - Bloom is three-scale, not the ten-level Dreams pyramid.
-- Photo capture, panorama/screen layers and VR/multi-slice remain missing.
+- Panorama/screen layers and VR/multi-slice remain missing; photo capture is a clean
+  still preset, not the full in-game photo mode.
 - Transition is a screen wipe, not the game's transition graph.
 - Lighting is analytic SDF shadowing, not the game's shadow data layouts.
 
@@ -189,4 +193,5 @@ Options:
   hierarchical brick bounds.
 - 2026-12-09: pivoted to the hybrid Fleck direction after reading `INTEL.md`; added a
   21k-sample Fleck surface layer, instanced alpha quads, stochastic coverage and TAA;
-  added isolated Fleck debug output. The structural pass remains a PoC trace.
+  added isolated Fleck debug output. The structural pass remains a PoC trace. Added a
+  procedural 4x4 brush atlas and brick/Morton ordering.

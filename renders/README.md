@@ -23,7 +23,10 @@ YYYY-MM-DD_HHMM_<slug>.png
 | `2026-12-09_0459_pipeline-debug-montage.png` | 2026-12-09 04:59 | 480x270 per tile, 4 frames | Final G-buffer/LPV/bloom/shaded/final/UI montage |
 | `2026-12-09_0508_fleck-final.png` | 2026-12-09 05:08 | 1280x720, 16 frames | Hybrid SDF/brick + Fleck surface layer; clean final |
 | `2026-12-09_0508_fleck-final-ui.png` | 2026-12-09 05:08 | 1280x720, 16 frames | Same frame with UI/alpha overlay |
-| `2026-12-09_0509_fleck-layer.png` | 2026-12-09 05:09 | 1280x720, 16 frames | Isolated Fleck splat layer (`--debug 8`) |
+| `2026-12-09_0509_fleck-layer.png` | 2026-12-09 05:09 | 1280x720, 16 frames | First isolated Fleck splat layer |
+| `2026-12-09_0512_fleck-photo.png` | 2026-12-09 05:12 | 1280x720, 16 frames | Photo mode: clean still, no UI/transition/motion blur |
+| `2026-12-09_0512_fleck-ui.png` | 2026-12-09 05:12 | 1280x720, 16 frames | Textured-brush Fleck final with UI |
+| `2026-12-09_0513_fleck-layer.png` | 2026-12-09 05:13 | 1280x720, 16 frames | Isolated textured-brush Fleck layer (`--debug 8`) |
 
 Reproduce the latest:
 

@@ -290,6 +290,58 @@ fn fleck_color(p: [f32; 3]) -> [f32; 3] {
     c
 }
 
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn build_brush_atlas(size: u32) -> Vec<u8> {
+    let tiles = 4u32;
+    let tile = size / tiles;
+    let mut out = vec![0u8; (size * size * 4) as usize];
+    for ty in 0..tiles {
+        for tx in 0..tiles {
+            let k = ty * tiles + tx;
+            for y in 0..tile {
+                for x in 0..tile {
+                    let u = (x as f32 + 0.5) / tile as f32 * 2.0 - 1.0;
+                    let v = (y as f32 + 0.5) / tile as f32 * 2.0 - 1.0;
+                    let r = (u * u + v * v).sqrt();
+                    let n = fleck_hash([x as f32 * 0.37, y as f32 * 0.61, k as f32 * 1.7]);
+                    let a = match k % 8 {
+                        0 => smoothstep(1.0, 0.25, r) * (0.55 + 0.45 * n),
+                        1 => smoothstep(0.22, 0.0, (r - 0.62).abs()) * (0.5 + 0.5 * n),
+                        2 => smoothstep(1.0, 0.0, r) * (-v * v * 12.0).exp(),
+                        3 => {
+                            smoothstep(1.0, 0.0, r)
+                                * smoothstep(0.5, 0.15, ((u + v) * 6.0).fract().abs())
+                        }
+                        4 => {
+                            if (u * u + v * v) < 0.7 && n > 0.35 {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        5 => smoothstep(0.18, 0.0, (r - 0.35).abs()) * (0.4 + 0.6 * n),
+                        6 => {
+                            smoothstep(1.0, 0.1, r)
+                                * smoothstep(0.35, 0.6, ((u - v) * 4.5).fract().abs())
+                        }
+                        _ => smoothstep(1.0, 0.0, r) * (0.3 + 0.7 * smoothstep(0.3, 0.7, n)),
+                    };
+                    let i = ((ty * tile + y) * size + tx * tile + x) as usize * 4;
+                    out[i] = 255;
+                    out[i + 1] = 255;
+                    out[i + 2] = 255;
+                    out[i + 3] = (a.clamp(0.0, 1.0) * 255.0) as u8;
+                }
+            }
+        }
+    }
+    out
+}
+
 fn build_flecks() -> Vec<Fleck> {
     let spacing = 0.08f32;
     let nx = ((BOUNDS_MAX[0] - BOUNDS_MIN[0]) / spacing).ceil() as i32;
@@ -333,6 +385,18 @@ fn build_flecks() -> Vec<Fleck> {
         }
     }
     eprintln!("fleck samples: {samples}, surface: {}", out.len());
+    out.sort_by_key(|f| {
+        let bx = ((f.pos[0] - BOUNDS_MIN[0]) / 0.625)
+            .floor()
+            .clamp(0.0, 15.0) as u64;
+        let by = ((f.pos[1] - BOUNDS_MIN[1]) / 0.5).floor().clamp(0.0, 7.0) as u64;
+        let bz = ((f.pos[2] - BOUNDS_MIN[2]) / 0.625)
+            .floor()
+            .clamp(0.0, 15.0) as u64;
+        let brick = bx + 16 * (by + 8 * bz);
+        let morton = (((bx ^ by) << 1) ^ bz) & 0xffff;
+        (brick << 16) | morton
+    });
     out
 }
 
@@ -571,6 +635,33 @@ fn fleck_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
     })
 }
 
+fn fleck_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    params: &wgpu::Buffer,
+    brush_view: &wgpu::TextureView,
+    brush_sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fleck"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(brush_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(brush_sampler),
+            },
+        ],
+    })
+}
+
 fn bind_group(
     device: &wgpu::Device,
     label: &str,
@@ -639,6 +730,53 @@ impl Renderer {
             texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
         });
         let fleck_depth_view = fleck_depth.create_view(&Default::default());
+        let brush_size = 256u32;
+        let brush_data = build_brush_atlas(brush_size);
+        let fleck_brush = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fleck_brush_atlas"),
+            size: wgpu::Extent3d {
+                width: brush_size,
+                height: brush_size,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &fleck_brush,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &brush_data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(brush_size * 4),
+                rows_per_image: Some(brush_size),
+            },
+            wgpu::Extent3d {
+                width: brush_size,
+                height: brush_size,
+                depth_or_array_layers: 1,
+            },
+        );
+        let fleck_brush_view = fleck_brush.create_view(&Default::default());
+        let fleck_brush_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("fleck_brush_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
         let fleck_row_bytes = ((width as u64 * 16 + 255) / 256 * 256) as u32;
         let fleck_pixels = storage_buffer(
             &device,
@@ -653,11 +791,12 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let fleck_bg = bind_group(
+        let fleck_bg = fleck_bind_group(
             &device,
-            "fleck",
             &fleck_pipeline.get_bind_group_layout(0),
-            &[&params],
+            &params,
+            &fleck_brush_view,
+            &fleck_brush_sampler,
         );
         let portal_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("portal_params"),
@@ -1384,6 +1523,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut dof_strength = 0.3f32;
     let mut motion_blur = 0.03f32;
     let mut ui = false;
+    let mut photo = false;
     let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
 
@@ -1400,6 +1540,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--dof" => dof_strength = args.next().ok_or("missing --dof")?.parse()?,
             "--motion-blur" => motion_blur = args.next().ok_or("missing --motion-blur")?.parse()?,
             "--ui" => ui = true,
+            "--photo" => photo = true,
             "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
@@ -1410,6 +1551,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if frames == 0 || frames > 256 {
         return Err("--frames must be 1..=256".into());
+    }
+    if photo {
+        ui = false;
+        transition = 0.0;
+        motion_blur = 0.0;
+        dof_strength = dof_strength.min(0.12);
     }
 
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());

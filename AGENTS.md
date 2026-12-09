@@ -66,7 +66,7 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
   scene sequence runs twice (stereo/multi-slice), then final composite.
 - Deferred, multi-slice G-buffer pipeline: `GfxID_Shading_GBufferA/B/C/D`,
   `...MultiSlice`, `GfxID_Reflect_GBufferC`.
-- PoC coverage: hybrid SDF/brick + Fleck splat surface layer, complex gallery scene,
+- PoC coverage: hybrid SDF/brick + brick-ordered Fleck splats with a procedural brush atlas, complex gallery scene,
   GBuffer A-D, LPV, cone visibility, sun/spot/fill shadows, SSR, screen-space glass,
   portal view, UI/alpha, transition, DOF, motion blur, TAA, bloom and post; see `RENDERER.md`.
 - Voxel/CSG core: `src/gfx/csg/bricker2.cpp`, `chunk.cpp`, `sweep.cpp`, `brdf.cpp`;

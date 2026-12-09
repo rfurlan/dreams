@@ -1,3 +1,6 @@
+@group(0) @binding(1) var brush_tex: texture_2d<f32>;
+@group(0) @binding(2) var brush_sampler: sampler;
+
 struct FleckIn {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -58,10 +61,12 @@ fn vs(
 fn fs(in: FleckOut) -> @location(0) vec4<f32> {
     let r = length(in.uv - vec2<f32>(0.5));
     let edge = smoothstep(0.5, 0.18, r);
-    let n = hash12(in.uv * 7.0 + vec2<f32>(in.seed * 17.0));
+    let tile = u32(in.seed * 15.999);
+    let tile_uv = (in.uv + vec2<f32>(f32(tile % 4u), f32(tile / 4u))) / 4.0;
+    let brush = textureSample(brush_tex, brush_sampler, tile_uv).a;
     let d = hash12(in.uv * params.size.xy + vec2<f32>(in.seed * 37.0));
-    let alpha = edge * (0.45 + 0.55 * n);
-    if (alpha < 0.16 + 0.42 * d) {
+    let alpha = edge * brush * (0.55 + 0.45 * hash12(in.uv * 9.0 + vec2<f32>(in.seed)));
+    if (alpha < 0.14 + 0.40 * d) {
         discard;
     }
     return vec4<f32>(in.color, 1.0);
