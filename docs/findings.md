@@ -408,3 +408,21 @@ uses the current/previous view-projection to reproject the world position, clamp
 to the current 3x3 neighbourhood and copies the resolved frame into the history texture.
 Subpixel jitter, object-motion vectors and the recovered disocclusion history layout are
 still `unverified — confirm first`.
+
+### 9.4 LPV port (2026-12-09)
+`GfxID_LPV_*` (22 resources) and `FUN_013015c0` (17 subfunctions) are the recovered LPV
+family. The archived POC used a `32x16x32` RGB volume, six-neighbour propagation and a
+trilinear lookup. The port matches that decomposition: inject from the 192^3 SDF volume
+and material/emission at cell centres, 12 ping-pong propagation steps (0.58 blend, 0.94
+neighbour scale), then trilinear indirect sampling in deferred shading. The scene has no
+recovered light records yet, so injection carries albedo and emissive material only; the
+POC's practical warm/cool lights are not treated as Dreams data.
+
+### 9.4 LPV port (2026-12-09)
+`GfxID_LPV_*` (22 resources) and `FUN_013015c0` (17 subfunctions) are the recovered LPV
+family. The archived POC used a `32x16x32` RGB volume, six-neighbour propagation and a
+trilinear lookup. The port matches that decomposition: inject from the 192^3 SDF volume
+and material/emission at cell centres, 12 ping-pong propagation steps (0.58 blend, 0.94
+neighbour scale), then trilinear indirect sampling in deferred shading. The scene has no
+recovered light records yet, so injection carries albedo and emissive material only; the
+POC's practical warm/cool lights are not treated as Dreams data.

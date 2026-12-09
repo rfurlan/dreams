@@ -63,7 +63,7 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | AlphaFromZ / overdraw | `FleckMix` uniform + facing/alpha gate; full overdraw history still open | `FUN_012e7d10`, `FUN_012e80c0` |
 | Prelit | parameterized color path; exact `BrushstrokePreLitMesh` ordering open | `FUN_012e8470`, `FUN_012e8820` |
 | GBuffer A-D | SDF-volume raymarch MRT albedo/shadow, normal, world, emissive aux | `FUN_0133f440` |
-| LPV | not yet ported | `FUN_013015c0` |
+| LPV | implemented partial | 32x16x32 RGB flux inject from SDF volume, 12 ping-pong propagations, trilinear deferred lookup; no recovered light records |
 | Deferred shading | procedural sky/clouds, sun shadow rays, sky ambient, rim and distance fog from GBuffer A-D | `FUN_01341210` |
 | TAA / bloom / post | bloom compute + ACES/gamma post; TAA not yet ported | pipeline map |
 
@@ -80,7 +80,7 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | Bricker2/Hull | implemented CPU reference | recovered stage names, conservative bounds, 16x8x16 default |
 | Fleck renderer | implemented WGPU | dense surface sampling, camera-facing billboards, depth test, cropped brush UVs, temporal accumulation; POC comparison uses procedural brush fallback until HSMB UV semantics are decoded |
 | Glass/SSR | implemented partial | screen-space refraction glass and screen-space mirror ray march |
-| Frame graph | implemented partial | 192³ trilinear SDF raymarch -> GBuffer A-D -> sky/sun-shadow deferred -> emissive portal/neon -> SSR/glass -> Fleck -> motion blur -> focus blur -> TAA -> bloom -> post; LPV remains open |
+| Frame graph | implemented partial | 192³ trilinear SDF raymarch -> GBuffer A-D -> sky/sun-shadow deferred -> emissive portal/neon -> SSR/glass -> Fleck -> motion blur -> focus blur -> TAA -> bloom -> post; LPV inject/propagate precedes deferred shading |
 | Golden tests | implemented | 512x288 Fleck golden MAE <= 2 |
 
 ## Verification
@@ -107,7 +107,7 @@ New renders are written to `renders/port/YYYY-MM-DD_HHMM_<slug>.png`.
 - Dreams is a hybrid renderer, not a pure raymarcher. The port targets Hull cubes plus
   Fleck brush quads; the default structural path is a trilinear SDF-volume raymarch, with
   Hull cubes retained as a CPU reference.
-- Exact GBuffer channel packing, LPV grid resolution, TAA history, shadow layouts,
+- Exact GBuffer channel packing, LPV light records and grid layout, TAA history, shadow layouts,
   stereo/multi-slice scheduling, and VR layers remain open.
 - Glass and SSR are screen-space approximations; the portal interior is a shaded disc, not a
   second camera view. DOF, motion blur, UI, transition and the portal graph remain downstream.

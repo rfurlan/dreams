@@ -26,6 +26,8 @@ const SDF_GBUFFER: &str = include_str!("shaders/sdf_gbuffer.wgsl");
 const SSR: &str = include_str!("shaders/ssr.wgsl");
 const POSTFX: &str = include_str!("shaders/postfx.wgsl");
 const TAA: &str = include_str!("shaders/taa.wgsl");
+const LPV_INJECT: &str = include_str!("shaders/lpv_inject.wgsl");
+const LPV_PROPAGATE: &str = include_str!("shaders/lpv_propagate.wgsl");
 
 #[derive(Clone, Copy, Debug)]
 pub struct RenderSettings {
@@ -219,6 +221,13 @@ struct Frame {
     gbuffer_aux_view: wgpu::TextureView,
     deferred_pipeline: wgpu::RenderPipeline,
     deferred_bind_group: wgpu::BindGroup,
+    lpv_a: wgpu::Buffer,
+    lpv_b: wgpu::Buffer,
+    lpv_inject_pipeline: wgpu::ComputePipeline,
+    lpv_propagate_pipeline: wgpu::ComputePipeline,
+    lpv_inject_bind_group: wgpu::BindGroup,
+    lpv_ab: wgpu::BindGroup,
+    lpv_ba: wgpu::BindGroup,
     _ssr_color: wgpu::Texture,
     ssr_view: wgpu::TextureView,
     ssr_pipeline: wgpu::RenderPipeline,
@@ -277,7 +286,7 @@ impl Frame {
             label: Some("camera_layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -544,7 +553,31 @@ impl Frame {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
+        });
+        let lpv_cells = 32u64 * 16u64 * 32u64;
+        let lpv_bytes = lpv_cells * 16;
+        let lpv_a = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lpv_a"),
+            size: lpv_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let lpv_b = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lpv_b"),
+            size: lpv_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let deferred_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("deferred_bind_group"),
@@ -569,6 +602,10 @@ impl Frame {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&deferred_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: lpv_a.as_entire_binding(),
                 },
             ],
         });
@@ -681,6 +718,140 @@ impl Frame {
                 resource: wgpu::BindingResource::TextureView(&volume_view),
             }],
         });
+        let lpv_inject_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("lpv_inject_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let lpv_inject_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lpv_inject_bind_group"),
+            layout: &lpv_inject_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&volume_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lpv_a.as_entire_binding(),
+                },
+            ],
+        });
+        let lpv_propagate_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("lpv_propagate_layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: false },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+        let lpv_ab = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lpv_ab"),
+            layout: &lpv_propagate_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: lpv_a.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lpv_b.as_entire_binding(),
+                },
+            ],
+        });
+        let lpv_ba = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lpv_ba"),
+            layout: &lpv_propagate_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: lpv_b.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: lpv_a.as_entire_binding(),
+                },
+            ],
+        });
+        let lpv_inject_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("lpv_inject"),
+            source: wgpu::ShaderSource::Wgsl(program(&[COMMON, LPV_INJECT]).into()),
+        });
+        let lpv_inject_pipeline =
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("lpv_inject_pipeline"),
+                layout: Some(
+                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("lpv_inject_pipeline_layout"),
+                        bind_group_layouts: &[Some(&camera_layout), Some(&lpv_inject_layout)],
+                        immediate_size: 0,
+                    }),
+                ),
+                module: &lpv_inject_shader,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+        let lpv_propagate_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("lpv_propagate"),
+            source: wgpu::ShaderSource::Wgsl(program(&[LPV_PROPAGATE]).into()),
+        });
+        let lpv_propagate_pipeline =
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("lpv_propagate_pipeline"),
+                layout: Some(
+                    &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("lpv_propagate_pipeline_layout"),
+                        bind_group_layouts: &[
+                            Some(&lpv_propagate_layout),
+                            Some(&lpv_propagate_layout),
+                        ],
+                        immediate_size: 0,
+                    }),
+                ),
+                module: &lpv_propagate_shader,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
         let sdf_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sdf_gbuffer"),
             source: wgpu::ShaderSource::Wgsl(program(&[COMMON, SDF_GBUFFER]).into()),
@@ -1456,6 +1627,13 @@ impl Frame {
             gbuffer_aux_view,
             deferred_pipeline,
             deferred_bind_group,
+            lpv_a,
+            lpv_b,
+            lpv_inject_pipeline,
+            lpv_propagate_pipeline,
+            lpv_inject_bind_group,
+            lpv_ab,
+            lpv_ba,
             _ssr_color: ssr_color,
             ssr_view,
             ssr_pipeline,
@@ -1502,6 +1680,31 @@ impl Frame {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame"),
         });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("LPV_inject"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.lpv_inject_pipeline);
+            pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            pass.set_bind_group(1, &self.lpv_inject_bind_group, &[]);
+            pass.dispatch_workgroups(8, 4, 8);
+        }
+        for iteration in 0..12u32 {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("LPV_propagate"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.lpv_propagate_pipeline);
+            let lpv_bind = if iteration % 2 == 0 {
+                &self.lpv_ab
+            } else {
+                &self.lpv_ba
+            };
+            pass.set_bind_group(0, lpv_bind, &[]);
+            pass.set_bind_group(1, lpv_bind, &[]);
+            pass.dispatch_workgroups(8, 4, 8);
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("sdf_gbuffer"),

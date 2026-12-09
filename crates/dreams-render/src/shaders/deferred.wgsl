@@ -2,6 +2,7 @@
 @group(0) @binding(1) var normal_tex: texture_2d<f32>;
 @group(0) @binding(2) var world_tex: texture_2d<f32>;
 @group(0) @binding(3) var aux_tex: texture_2d<f32>;
+@group(0) @binding(5) var<storage, read> lpv: array<vec4<f32>>;
 @group(0) @binding(4) var gbuffer_sampler: sampler;
 @group(1) @binding(0) var<uniform> camera: Camera;
 
@@ -70,6 +71,37 @@ fn ray_direction(uv: vec2<f32>) -> vec3<f32> {
     return normalize(far4.xyz / far4.w - near4.xyz / near4.w);
 }
 
+const LPV_DIM: vec3<u32> = vec3<u32>(32u, 16u, 32u);
+
+fn lpv_index(p: vec3<i32>) -> u32 {
+    let x = clamp(p.x, 0, i32(LPV_DIM.x) - 1);
+    let y = clamp(p.y, 0, i32(LPV_DIM.y) - 1);
+    let z = clamp(p.z, 0, i32(LPV_DIM.z) - 1);
+    return u32(x) + LPV_DIM.x * (u32(y) + LPV_DIM.y * u32(z));
+}
+
+fn lpv_sample(p: vec3<f32>) -> vec3<f32> {
+    let cell = (camera.volume_max.xyz - camera.volume_min.xyz) / vec3<f32>(LPV_DIM);
+    let q = (p - camera.volume_min.xyz) / cell - vec3<f32>(0.5);
+    let i = vec3<i32>(floor(q));
+    let f = fract(q);
+    let c000 = lpv[lpv_index(i)].rgb;
+    let c100 = lpv[lpv_index(i + vec3<i32>(1, 0, 0))].rgb;
+    let c010 = lpv[lpv_index(i + vec3<i32>(0, 1, 0))].rgb;
+    let c110 = lpv[lpv_index(i + vec3<i32>(1, 1, 0))].rgb;
+    let c001 = lpv[lpv_index(i + vec3<i32>(0, 0, 1))].rgb;
+    let c101 = lpv[lpv_index(i + vec3<i32>(1, 0, 1))].rgb;
+    let c011 = lpv[lpv_index(i + vec3<i32>(0, 1, 1))].rgb;
+    let c111 = lpv[lpv_index(i + vec3<i32>(1, 1, 1))].rgb;
+    let x00 = mix(c000, c100, f.x);
+    let x10 = mix(c010, c110, f.x);
+    let x01 = mix(c001, c101, f.x);
+    let x11 = mix(c011, c111, f.x);
+    let y0 = mix(x00, x10, f.y);
+    let y1 = mix(x01, x11, f.y);
+    return mix(y0, y1, f.z);
+}
+
 @fragment
 fn fs(in: VOut) -> @location(0) vec4<f32> {
     let world = textureSample(world_tex, gbuffer_sampler, in.uv);
@@ -95,6 +127,8 @@ fn fs(in: VOut) -> @location(0) vec4<f32> {
     colour += sky_ambient * rim * 0.22;
     let emissive = textureSample(aux_tex, gbuffer_sampler, in.uv).rgb;
     colour += emissive * 1.8;
+    let indirect = (albedo.rgb * 0.9 + vec3<f32>(0.012)) * lpv_sample(world.xyz);
+    colour += indirect * 1.25;
     let fog = 1.0 - exp(-length(world.xyz - camera.eye.xyz) * 0.012);
     colour = mix(colour, sky_radiance(-direction) * 0.7, fog * 0.25);
     return vec4<f32>(colour, 1.0);
