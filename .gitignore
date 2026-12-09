@@ -38,3 +38,6 @@
 *.png
 !docs/*.png
 !renders/*.png
+
+# Port render snapshots are authored output, not game data
+!renders/port/*.png
