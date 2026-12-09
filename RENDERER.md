@@ -78,8 +78,8 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | `dd.shaders` | table only | 604 slots / 557 non-empty / 145 `OrbShdr`; 1472 name candidates, 0 hash matches |
 | CSG/SDF | implemented CPU | authored scene schema; real UGC reader blocked |
 | Bricker2/Hull | implemented CPU reference | recovered stage names, conservative bounds, 16x8x16 default |
-| Fleck renderer | implemented WGPU | real atlas + HSMB table; HSMB geometry and exact alpha-from-Z remain approximate |
-| Frame graph | implemented partial | 128³ trilinear SDF raymarch -> GBuffer A-D -> deferred -> Fleck -> bloom -> post; no LPV/TAA/motion |
+| Fleck renderer | implemented WGPU | dense surface sampling, camera-facing billboards, depth test, cropped brush UVs, temporal accumulation; POC comparison uses procedural brush fallback until HSMB UV semantics are decoded |
+| Frame graph | implemented partial | 128³ trilinear SDF raymarch -> GBuffer A-D -> deferred -> Fleck -> 16-frame accumulation -> bloom -> post; LPV/motion remain open |
 | Golden tests | implemented | 512x288 Fleck golden MAE <= 2 |
 
 ## Verification

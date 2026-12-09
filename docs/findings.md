@@ -339,3 +339,15 @@ builds a 128³ RGBA32F SDF volume from the ordered edit list on the CPU, uploads
 3D texture, and ray-marches it with trilinear distance sampling into GBuffer A-D. Hull
 cubes remain a CPU reference and are no longer the default WGPU structure. The POC camera
 uses the recovered tangent FOV (`0.85`) expressed as `fov_y = 2*atan(0.85) ≈ 1.408` rad.
+
+
+### Fleck pass correction (2026-12-09)
+
+The first port Fleck pass sampled one or two coarse brick cells, placed quads on cube
+boundaries, and used a single huge full-slice brush. The active pass now samples the SDF
+on a POC-scale 0.065 grid, keeps points within `±0.35 * spacing`, computes analytic
+normals, randomizes the tangent around the normal, draws camera-facing billboards, crops
+each GNF slice to its alpha bounding box, depth-tests against the structural SDF, and
+accumulates 16 frames. For the POC comparison only, the recovered POC procedural brush
+atlas is used because the real GNF alpha slices are strips and the HSMB UV/mesh mapping
+is not decoded; the GNF/HSMB path remains active for `fleck_gallery.json`.

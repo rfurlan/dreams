@@ -11,6 +11,7 @@ struct FOut {
     @location(1) normal_rough: vec4<f32>,
     @location(2) world: vec4<f32>,
     @location(3) aux: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
 };
 
 @vertex
@@ -95,6 +96,7 @@ fn fs(in: VOut) -> FOut {
         out.normal_rough = vec4<f32>(0.0, 1.0, 0.0, 1.0);
         out.world = vec4<f32>(0.0);
         out.aux = vec4<f32>(0.0);
+        out.depth = 1.0;
         return out;
     }
     var t = max(hit_range.x, 0.01);
@@ -121,6 +123,7 @@ fn fs(in: VOut) -> FOut {
         out.normal_rough = vec4<f32>(0.0, 1.0, 0.0, 1.0);
         out.world = vec4<f32>(0.0);
         out.aux = vec4<f32>(0.0);
+        out.depth = 1.0;
         return out;
     }
     let e = 0.035;
@@ -136,5 +139,7 @@ fn fs(in: VOut) -> FOut {
     out.normal_rough = vec4<f32>(normal, 0.65);
     out.world = vec4<f32>(hit_point, 1.0);
     out.aux = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    let clip = camera.view_proj * vec4<f32>(hit_point, 1.0);
+    out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
     return out;
 }

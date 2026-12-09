@@ -12,11 +12,12 @@ use dreams_formats::Hsmb;
 
 use crate::bricker::BrickTree;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BrushAtlas {
     pub width: u32,
     pub height: u32,
     pub slices: u32,
+    pub uv_rects: Vec<[f32; 4]>,
 }
 
 impl From<&Gnf> for BrushAtlas {
@@ -25,7 +26,24 @@ impl From<&Gnf> for BrushAtlas {
             width: gnf.texture.width,
             height: gnf.texture.height,
             slices: gnf.texture.slices,
+            uv_rects: vec![[0.0, 0.0, 1.0, 1.0]; gnf.texture.slices as usize],
         }
+    }
+}
+
+impl BrushAtlas {
+    pub fn with_rects(mut self, uv_rects: Vec<[f32; 4]>) -> Self {
+        if uv_rects.len() >= self.slices as usize {
+            self.uv_rects = uv_rects;
+        }
+        self
+    }
+
+    pub fn rect(&self, slice: u32) -> [f32; 4] {
+        self.uv_rects
+            .get(slice as usize)
+            .copied()
+            .unwrap_or([0.0, 0.0, 1.0, 1.0])
     }
 }
 
@@ -39,6 +57,7 @@ pub struct Fleck {
     pub brush_slice: u32,
     pub projected_size: f32,
     pub world_size: f32,
+    pub uv_rect: [f32; 4],
     pub ordinal: u32,
     pub hilbert_key: u64,
 }
@@ -46,87 +65,87 @@ pub struct Fleck {
 pub struct FleckSampler;
 
 impl FleckSampler {
-    pub fn sample(tree: &BrickTree, atlas: &BrushAtlas, hsmb: &Hsmb) -> Vec<Fleck> {
-        let dims = tree.config.dims;
-        let grid = dims[0].max(dims[1]).max(dims[2]).next_power_of_two();
+    pub fn sample(tree: &BrickTree, atlas: &BrushAtlas, hsmb: Option<&Hsmb>) -> Vec<Fleck> {
+        let _ = hsmb;
+        let bounds = tree.config.bounds;
+        let size = bounds.size();
+        let spacing = 0.065f32;
+        let nx = ((size[0] / spacing).ceil() as i32).max(1);
+        let ny = ((size[1] / spacing).ceil() as i32).max(1);
+        let nz = ((size[2] / spacing).ceil() as i32).max(1);
+        let grid = 16u32;
         let order = hilbert3d_order(grid);
         let mut key_of = vec![u64::MAX; (grid * grid * grid) as usize];
         for (index, point) in order.iter().enumerate() {
             let linear = (point[2] * grid * grid + point[1] * grid + point[0]) as usize;
-            if linear < key_of.len() {
-                key_of[linear] = index as u64;
-            }
+            key_of[linear] = index as u64;
         }
-
         let palette = [
-            [0.78, 0.31, 0.20],
-            [0.22, 0.48, 0.72],
-            [0.64, 0.63, 0.28],
-            [0.42, 0.30, 0.62],
-            [0.82, 0.72, 0.52],
+            [0.80, 0.42, 0.30],
+            [0.38, 0.62, 0.84],
+            [0.72, 0.70, 0.40],
+            [0.58, 0.46, 0.78],
+            [0.86, 0.78, 0.62],
         ];
-        let mesh_count = hsmb.header.mesh_count.max(1);
         let mut flecks = Vec::with_capacity(tree.cells.len() * 4);
-        for cell in &tree.cells {
-            let hilbert_key = key_of[cell.brick.x as usize
-                + cell.brick.y as usize * grid as usize
-                + cell.brick.z as usize * grid as usize * grid as usize];
-            let normal = cell.normal;
-            let tangent = tangent_for(normal);
-            let bitangent = cross(normal, tangent);
-            let mesh_slice = if atlas.slices > 0 {
-                (hilbert_key as u32 + cell.material * 17) % mesh_count
-            } else {
-                0
-            };
-            let mesh_cell_size = if let Some(mesh) = hsmb.mesh(mesh_slice as usize) {
-                (mesh.vertex_count.max(1) as f32).sqrt()
-            } else {
-                1.0
-            };
-            let world_size = cell.half_extents.iter().copied().fold(0.0f32, f32::max)
-                * 1.5
-                * mesh_cell_size.min(2.0);
-            for sample in 0..2u32 {
-                let phase = sample as f32 * 0.25 + cell.material as f32 * 0.13;
-                let ox = ((phase * 12.9898).sin() * 0.5).clamp(-0.7, 0.7);
-                let oy = ((phase * 78.233).cos() * 0.5).clamp(-0.7, 0.7);
-                let offset = [
-                    tangent[0] * ox * cell.half_extents[0]
-                        + bitangent[0] * oy * cell.half_extents[1],
-                    tangent[1] * ox * cell.half_extents[0]
-                        + bitangent[1] * oy * cell.half_extents[1],
-                    tangent[2] * ox * cell.half_extents[0]
-                        + bitangent[2] * oy * cell.half_extents[1],
-                ];
-                let p = [
-                    cell.center[0] + offset[0],
-                    cell.center[1] + offset[1],
-                    cell.center[2] + offset[2],
-                ];
-                let surface = [
-                    p[0] + normal[0] * 0.01,
-                    p[1] + normal[1] * 0.01,
-                    p[2] + normal[2] * 0.01,
-                ];
-                let brush_slice = if atlas.slices > 0 {
-                    (hilbert_key as u32 * 4 + sample + cell.material * 17) % atlas.slices
-                } else {
-                    0
-                };
-                let color = palette[(cell.material as usize + sample as usize) % palette.len()];
-                flecks.push(Fleck {
-                    origin: surface,
-                    normal,
-                    tangent,
-                    color,
-                    material: cell.material,
-                    brush_slice,
-                    projected_size: 2.0,
-                    world_size,
-                    ordinal: 0,
-                    hilbert_key,
-                });
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let h = hash3(x, y, z);
+                    let p = [
+                        bounds.min[0] + (x as f32 + 0.2 + 0.6 * h) * spacing,
+                        bounds.min[1] + (y as f32 + 0.2 + 0.6 * h) * spacing,
+                        bounds.min[2] + (z as f32 + 0.2 + 0.6 * h) * spacing,
+                    ];
+                    let sample = tree.sdf.sample(p);
+                    if sample.distance.abs() > spacing * 0.35 {
+                        continue;
+                    }
+                    let normal = tree.sdf.normal(p, 0.008);
+                    let tangent = rotate_tangent(
+                        tangent_for(normal),
+                        normal,
+                        h * 6.2831855 + sample.material as f32,
+                    );
+                    let material = sample.material;
+                    let base = palette[material as usize % palette.len()];
+                    let tint = 0.78 + 0.30 * h;
+                    let white = [0.88, 0.86, 0.80];
+                    let color = [
+                        base[0] * 0.55 * tint + white[0] * 0.45,
+                        base[1] * 0.55 * tint + white[1] * 0.45,
+                        base[2] * 0.55 * tint + white[2] * 0.45,
+                    ];
+                    let cell = [
+                        (((p[0] - bounds.min[0]) / size[0] * grid as f32)
+                            .clamp(0.0, grid as f32 - 1.0)) as u32,
+                        (((p[1] - bounds.min[1]) / size[1] * grid as f32)
+                            .clamp(0.0, grid as f32 - 1.0)) as u32,
+                        (((p[2] - bounds.min[2]) / size[2] * grid as f32)
+                            .clamp(0.0, grid as f32 - 1.0)) as u32,
+                    ];
+                    let hilbert_key =
+                        key_of[(cell[2] * grid * grid + cell[1] * grid + cell[0]) as usize];
+                    let brush_slice = if atlas.slices > 0 {
+                        (h * atlas.slices as f32) as u32 % atlas.slices
+                    } else {
+                        0
+                    };
+                    let uv_rect = atlas.rect(brush_slice);
+                    flecks.push(Fleck {
+                        origin: p,
+                        normal,
+                        tangent,
+                        color,
+                        material,
+                        brush_slice,
+                        projected_size: spacing * (1.4 + 0.8 * h),
+                        world_size: spacing * (2.0 + 1.0 * h),
+                        uv_rect,
+                        ordinal: 0,
+                        hilbert_key,
+                    });
+                }
             }
         }
         flecks.sort_by_key(|fleck| (fleck.hilbert_key, fleck.material));
@@ -137,11 +156,23 @@ impl FleckSampler {
     }
 }
 
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+fn hash3(x: i32, y: i32, z: i32) -> f32 {
+    let value = (x as f32 * 12.9898 + y as f32 * 78.233 + z as f32 * 37.719).sin() * 43758.5453;
+    value.fract().abs()
+}
+
+fn rotate_tangent(tangent: [f32; 3], normal: [f32; 3], angle: f32) -> [f32; 3] {
+    let bitangent = [
+        normal[1] * tangent[2] - normal[2] * tangent[1],
+        normal[2] * tangent[0] - normal[0] * tangent[2],
+        normal[0] * tangent[1] - normal[1] * tangent[0],
+    ];
+    let c = angle.cos();
+    let s = angle.sin();
     [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
+        tangent[0] * c + bitangent[0] * s,
+        tangent[1] * c + bitangent[1] * s,
+        tangent[2] * c + bitangent[2] * s,
     ]
 }
 
@@ -292,12 +323,13 @@ mod tests {
             width: 256,
             height: 256,
             slices: 512,
+            uv_rects: vec![[0.0, 0.0, 1.0, 1.0]; 512],
         };
         // A synthetic HSMB is not needed for the sampler's provenance test; use the
         // first valid mesh contract only when the caller supplies real data.
         let data = synthetic_hsmb();
         let hsmb = Hsmb::parse(data).expect("synthetic HSMB");
-        let flecks = FleckSampler::sample(&tree, &atlas, &hsmb);
+        let flecks = FleckSampler::sample(&tree, &atlas, Some(&hsmb));
         assert!(!flecks.is_empty());
         assert!(flecks.iter().all(|f| {
             f.origin.iter().all(|v| v.is_finite())

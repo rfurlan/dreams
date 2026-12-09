@@ -34,6 +34,7 @@ pub struct Scene {
 pub struct BrushPaths {
     pub atlas: PathBuf,
     pub meshes: PathBuf,
+    pub procedural: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +43,7 @@ pub struct AtlasData {
     pub height: u32,
     pub layers: u32,
     pub pixels: Vec<u8>,
+    pub uv_rects: Vec<[f32; 4]>,
 }
 
 #[derive(Clone, Debug)]
@@ -83,6 +85,7 @@ impl Scene {
         let brush = file.brush.map(|brush| BrushPaths {
             atlas: PathBuf::from(brush.atlas),
             meshes: PathBuf::from(brush.meshes),
+            procedural: brush.procedural,
         });
         Ok(Self {
             camera,
@@ -102,16 +105,29 @@ impl Scene {
                 .map(Path::to_path_buf)
                 .or_else(|| std::env::var_os("DREAMS_ASSET_ROOT").map(PathBuf::from))
                 .unwrap_or_else(|| PathBuf::from("work/extracted"));
-            let atlas_path = resolve_path(&root, &brush.atlas);
-            let mesh_path = resolve_path(&root, &brush.meshes);
-            let gnf = load_gnf(&atlas_path)
-                .with_context(|| format!("load atlas {}", atlas_path.display()))?;
-            let hsmb_asset = load_hsmb(&mesh_path)
-                .with_context(|| format!("load meshes {}", mesh_path.display()))?;
-            let brush_atlas = BrushAtlas::from(&gnf);
-            flecks = FleckSampler::sample(&tree, &brush_atlas, &hsmb_asset);
-            atlas = Some(decode_atlas(&gnf)?);
-            hsmb = Some(hsmb_asset);
+            if brush.procedural {
+                let decoded = procedural_atlas(256);
+                let brush_atlas = BrushAtlas {
+                    width: decoded.width,
+                    height: decoded.height,
+                    slices: decoded.uv_rects.len() as u32,
+                    uv_rects: decoded.uv_rects.clone(),
+                };
+                flecks = FleckSampler::sample(&tree, &brush_atlas, None);
+                atlas = Some(decoded);
+            } else {
+                let atlas_path = resolve_path(&root, &brush.atlas);
+                let mesh_path = resolve_path(&root, &brush.meshes);
+                let gnf = load_gnf(&atlas_path)
+                    .with_context(|| format!("load atlas {}", atlas_path.display()))?;
+                let hsmb_asset = load_hsmb(&mesh_path)
+                    .with_context(|| format!("load meshes {}", mesh_path.display()))?;
+                let decoded = decode_atlas(&gnf)?;
+                let brush_atlas = BrushAtlas::from(&gnf).with_rects(decoded.uv_rects.clone());
+                flecks = FleckSampler::sample(&tree, &brush_atlas, Some(&hsmb_asset));
+                atlas = Some(decoded);
+                hsmb = Some(hsmb_asset);
+            }
         }
         Ok(LoadedScene {
             camera: self.camera,
@@ -146,10 +162,12 @@ fn decode_atlas(gnf: &Gnf) -> Result<AtlasData> {
     let height = gnf.texture.height;
     let layers = gnf.texture.slices;
     let mut pixels = Vec::with_capacity(width as usize * height as usize * 4 * layers as usize);
+    let mut uv_rects = Vec::with_capacity(layers as usize);
     for slice in 0..layers {
         let image = gnf
             .decode_slice(slice)
             .with_context(|| format!("decode atlas slice {slice}"))?;
+        uv_rects.push(alpha_rect(&image.pixels, width, height));
         pixels.extend_from_slice(&image.pixels);
     }
     Ok(AtlasData {
@@ -157,7 +175,111 @@ fn decode_atlas(gnf: &Gnf) -> Result<AtlasData> {
         height,
         layers,
         pixels,
+        uv_rects,
     })
+}
+
+fn procedural_atlas(size: u32) -> AtlasData {
+    let tiles = 4u32;
+    let tile = size / tiles;
+    let mut pixels = vec![0u8; (size * size * 4) as usize];
+    for ty in 0..tiles {
+        for tx in 0..tiles {
+            let k = ty * tiles + tx;
+            for y in 0..tile {
+                for x in 0..tile {
+                    let u = (x as f32 + 0.5) / tile as f32 * 2.0 - 1.0;
+                    let v = (y as f32 + 0.5) / tile as f32 * 2.0 - 1.0;
+                    let r = (u * u + v * v).sqrt();
+                    let n = fleck_hash(x as f32 * 0.37, y as f32 * 0.61, k as f32 * 1.7);
+                    let a = match k % 8 {
+                        0 => smoothstep(1.0, 0.25, r) * (0.55 + 0.45 * n),
+                        1 => smoothstep(0.22, 0.0, (r - 0.62).abs()) * (0.5 + 0.5 * n),
+                        2 => smoothstep(1.0, 0.0, r) * (-v * v * 12.0).exp(),
+                        3 => {
+                            smoothstep(1.0, 0.0, r)
+                                * smoothstep(0.5, 0.15, ((u + v) * 6.0).fract().abs())
+                        }
+                        4 => {
+                            if (u * u + v * v) < 0.7 && n > 0.35 {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        }
+                        5 => smoothstep(0.18, 0.0, (r - 0.35).abs()) * (0.4 + 0.6 * n),
+                        6 => {
+                            smoothstep(1.0, 0.1, r)
+                                * smoothstep(0.35, 0.6, ((u - v) * 4.5).fract().abs())
+                        }
+                        _ => smoothstep(1.0, 0.0, r) * (0.3 + 0.7 * smoothstep(0.3, 0.7, n)),
+                    };
+                    let i = ((ty * tile + y) * size + tx * tile + x) as usize * 4;
+                    pixels[i] = 255;
+                    pixels[i + 1] = 255;
+                    pixels[i + 2] = 255;
+                    pixels[i + 3] = (a.clamp(0.0, 1.0) * 255.0) as u8;
+                }
+            }
+        }
+    }
+    let mut uv_rects = Vec::with_capacity((tiles * tiles) as usize);
+    for ty in 0..tiles {
+        for tx in 0..tiles {
+            uv_rects.push([
+                tx as f32 / tiles as f32,
+                ty as f32 / tiles as f32,
+                (tx + 1) as f32 / tiles as f32,
+                (ty + 1) as f32 / tiles as f32,
+            ]);
+        }
+    }
+    AtlasData {
+        width: size,
+        height: size,
+        layers: 1,
+        pixels,
+        uv_rects,
+    }
+}
+
+fn fleck_hash(x: f32, y: f32, z: f32) -> f32 {
+    let value = (x * 12.9898 + y * 78.233 + z * 37.719).sin() * 43758.5453;
+    value.fract().abs()
+}
+
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn alpha_rect(pixels: &[u8], width: u32, height: u32) -> [f32; 4] {
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0u32;
+    let mut max_y = 0u32;
+    let mut found = false;
+    for y in 0..height {
+        for x in 0..width {
+            let alpha = pixels[((y * width + x) * 4 + 3) as usize];
+            if alpha > 8 {
+                found = true;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x + 1);
+                max_y = max_y.max(y + 1);
+            }
+        }
+    }
+    if !found {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    [
+        min_x as f32 / width as f32,
+        min_y as f32 / height as f32,
+        max_x as f32 / width as f32,
+        max_y as f32 / height as f32,
+    ]
 }
 
 fn validate_keys(text: &str) -> Result<()> {
@@ -335,6 +457,8 @@ struct OpFile {
 struct BrushFile {
     atlas: String,
     meshes: String,
+    #[serde(default)]
+    procedural: bool,
 }
 
 #[cfg(test)]

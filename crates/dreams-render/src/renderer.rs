@@ -108,7 +108,23 @@ pub fn render_loaded(scene: &LoadedScene, settings: RenderSettings) -> Result<Im
         ..Default::default()
     }))?;
     let frame = Frame::new(&device, &queue, scene, settings)?;
-    frame.render(&device, &queue, settings)
+    let mut accumulator = vec![0u64; settings.width as usize * settings.height as usize * 4];
+    for frame_index in 0..settings.frames {
+        let image = frame.render(&device, &queue, settings, frame_index)?;
+        for (sum, value) in accumulator.iter_mut().zip(image.pixels.iter()) {
+            *sum += *value as u64;
+        }
+    }
+    let count = settings.frames as u64;
+    let pixels = accumulator
+        .into_iter()
+        .map(|sum| ((sum + count / 2) / count) as u8)
+        .collect();
+    Ok(Image {
+        width: settings.width,
+        height: settings.height,
+        pixels,
+    })
 }
 
 #[repr(C)]
@@ -139,6 +155,7 @@ struct FleckGpu {
     normal: [f32; 4],
     tangent: [f32; 4],
     color: [f32; 4],
+    uv_rect: [f32; 4],
     info: [u32; 4],
 }
 
@@ -153,6 +170,7 @@ struct Frame {
     _atlas_texture: wgpu::Texture,
     width: u32,
     height: u32,
+    camera: CameraUniform,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     hull_pipeline: wgpu::RenderPipeline,
@@ -652,7 +670,13 @@ impl Frame {
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
@@ -684,6 +708,7 @@ impl Frame {
                 normal: [0.0, 1.0, 0.0, 0.0],
                 tangent: [1.0, 0.0, 0.0, 0.0],
                 color: [0.0; 4],
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
                 info: [0; 4],
             });
         }
@@ -777,7 +802,7 @@ impl Frame {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
@@ -991,6 +1016,7 @@ impl Frame {
 
         Ok(Self {
             _atlas_texture,
+            camera,
             width,
             height,
             camera_buffer,
@@ -1035,8 +1061,12 @@ impl Frame {
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        settings: RenderSettings,
+        _settings: RenderSettings,
+        frame_index: u32,
     ) -> Result<Image> {
+        let mut camera = self.camera;
+        camera.misc[2] = frame_index as f32;
+        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame"),
         });
@@ -1101,7 +1131,14 @@ impl Frame {
                         },
                     }),
                 ],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
@@ -1148,7 +1185,7 @@ impl Frame {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
+                        load: wgpu::LoadOp::Load,
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
@@ -1246,7 +1283,6 @@ impl Frame {
         }
         drop(mapped);
         readback.unmap();
-        let _ = settings;
         Ok(Image {
             width: self.width,
             height: self.height,
@@ -1421,6 +1457,7 @@ fn fleck_gpu(fleck: &Fleck) -> FleckGpu {
             fleck.world_size,
         ],
         color: [fleck.color[0], fleck.color[1], fleck.color[2], 1.0],
+        uv_rect: fleck.uv_rect,
         info: [fleck.brush_slice, fleck.ordinal, 0, 0],
     }
 }
