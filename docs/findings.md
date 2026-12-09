@@ -426,3 +426,12 @@ and material/emission at cell centres, 12 ping-pong propagation steps (0.58 blen
 neighbour scale), then trilinear indirect sampling in deferred shading. The scene has no
 recovered light records yet, so injection carries albedo and emissive material only; the
 POC's practical warm/cool lights are not treated as Dreams data.
+
+### 9.5 HSMB brush mesh rendering (2026-12-09)
+The procedural brush-atlas fallback was removed. The Fleck pass now draws the real HSMB
+indexed meshes: 8-byte vertices are normalized from their three `u16` position fields,
+u16 indices are expanded to the global vertex buffer, and each mesh's first-vertex fourth
+field selects the GNF atlas layer. The four vertex fields are still partially inferred;
+the HSMB **atlas alpha-to-mesh UV mapping is unresolved**, so the current port uses the
+real mesh silhouette and brush colour with conservative coverage instead of claiming the
+sampled alpha mask is correct.

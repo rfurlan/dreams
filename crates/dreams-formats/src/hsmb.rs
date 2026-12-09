@@ -288,6 +288,14 @@ impl Hsmb {
         self.meshes.iter().find(|m| m.valid)
     }
 
+    /// Atlas layer carried by the first vertex of a mesh. The fourth `u16` in the
+    /// observed 8-byte vertices ranges 0..=511 and matches the brush atlas layer count.
+    pub fn mesh_atlas_slice(&self, index: usize) -> Option<u32> {
+        let mesh = self.mesh(index)?;
+        self.raw_vertex(mesh.vertex_start as usize)
+            .map(|vertex| vertex[3] as u32)
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.data
     }

@@ -54,6 +54,7 @@ pub struct Fleck {
     pub tangent: [f32; 3],
     pub color: [f32; 3],
     pub material: u32,
+    pub mesh_index: u32,
     pub brush_slice: u32,
     pub projected_size: f32,
     pub world_size: f32,
@@ -87,6 +88,7 @@ impl FleckSampler {
             [0.58, 0.46, 0.78],
             [0.86, 0.78, 0.62],
         ];
+        let mesh_count = hsmb.map(|mesh| mesh.header.mesh_count.max(1)).unwrap_or(1);
         let mut flecks = Vec::with_capacity(tree.cells.len() * 4);
         for z in 0..nz {
             for y in 0..ny {
@@ -129,11 +131,10 @@ impl FleckSampler {
                     ];
                     let hilbert_key =
                         key_of[(cell[2] * grid * grid + cell[1] * grid + cell[0]) as usize];
-                    let brush_slice = if atlas.slices > 0 {
-                        (h * atlas.slices as f32) as u32 % atlas.slices
-                    } else {
-                        0
-                    };
+                    let mesh_index = ((h * mesh_count as f32) as u32) % mesh_count;
+                    let brush_slice = hsmb
+                        .and_then(|mesh| mesh.mesh_atlas_slice(mesh_index as usize))
+                        .unwrap_or(0);
                     let uv_rect = atlas.rect(brush_slice);
                     flecks.push(Fleck {
                         origin: p,
@@ -141,6 +142,7 @@ impl FleckSampler {
                         tangent,
                         color,
                         material,
+                        mesh_index,
                         brush_slice,
                         projected_size: spacing * (1.4 + 0.8 * h),
                         world_size: spacing * (2.0 + 1.0 * h),

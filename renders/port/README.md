@@ -18,8 +18,9 @@ use UTC timestamps.
 The structural pass uses a 128³ RGBA32F SDF volume with trilinear sampling; the Fleck
 pass now uses camera-facing billboards, dense POC-spacing surface sampling, cropped brush
 UVs, depth testing, and temporal accumulation. The POC comparison uses the recovered
-POC procedural brush atlas because the real GNF alpha-slice-to-HSMB-UV mapping is still
-unresolved; the real GNF/HSMB path remains active for `fleck_gallery.json`.
+POC scene now uses the real HSMB mesh geometry. The GNF alpha-slice-to-HSMB-UV
+mapping remains unresolved, so the brush mesh silhouette is real but the atlas alpha
+mask is not yet applied as sampled.
 
 Regenerate:
 

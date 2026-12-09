@@ -78,7 +78,7 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | `dd.shaders` | table only | 604 slots / 557 non-empty / 145 `OrbShdr`; 1472 name candidates, 0 hash matches |
 | CSG/SDF | implemented CPU | authored scene schema; real UGC reader blocked |
 | Bricker2/Hull | implemented CPU reference | recovered stage names, conservative bounds, 16x8x16 default |
-| Fleck renderer | implemented WGPU | dense surface sampling, camera-facing billboards, depth test, cropped brush UVs, temporal accumulation; POC comparison uses procedural brush fallback until HSMB UV semantics are decoded |
+| Fleck renderer | implemented WGPU | dense surface sampling, real HSMB indexed brush meshes, per-mesh atlas slice, depth test, temporal accumulation; atlas alpha-to-UV mapping unresolved |
 | Glass/SSR | implemented partial | screen-space refraction glass and screen-space mirror ray march |
 | Frame graph | implemented partial | 192³ trilinear SDF raymarch -> GBuffer A-D -> sky/sun-shadow deferred -> emissive portal/neon -> SSR/glass -> Fleck -> motion blur -> focus blur -> TAA -> bloom -> post; LPV inject/propagate precedes deferred shading |
 | Golden tests | implemented | 512x288 Fleck golden MAE <= 2 |
@@ -101,12 +101,11 @@ New renders are written to `renders/port/YYYY-MM-DD_HHMM_<slug>.png`.
   decoded; authored CSG fixtures are the verified fallback.
 - GNF tile-mode-13 BC7 decode is validated on slice 0/1; the full 512-slice set is uploaded
   only up to the adapter array-layer limit.
-- HSMB vertex field semantics and prelit ordering remain unresolved; parsers expose raw
+- HSMB atlas alpha-to-mesh UV mapping and prelit ordering remain unresolved; parsers expose raw
   vertices, local indices and validated table bounds.
 - Shader name-to-`dd.shaders` hash mapping is unsolved; hash/offset records remain usable.
-- Dreams is a hybrid renderer, not a pure raymarcher. The port targets Hull cubes plus
-  Fleck brush quads; the default structural path is a trilinear SDF-volume raymarch, with
-  Hull cubes retained as a CPU reference.
+- Dreams is a hybrid renderer, not a pure raymarcher. The port draws real HSMB brush
+  meshes over a trilinear SDF-volume structural path; Hull cubes remain a CPU reference.
 - Exact GBuffer channel packing, LPV light records and grid layout, TAA history, shadow layouts,
   stereo/multi-slice scheduling, and VR layers remain open.
 - Glass and SSR are screen-space approximations; the portal interior is a shaded disc, not a

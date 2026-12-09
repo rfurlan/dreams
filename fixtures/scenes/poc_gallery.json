@@ -329,7 +329,6 @@
   },
   "brush": {
     "atlas": "data/splats/brushstroke_alpha.gnf",
-    "meshes": "data/splats/brushstroke_meshes.bin",
-    "procedural": true
+    "meshes": "data/splats/brushstroke_meshes.bin"
   }
 }

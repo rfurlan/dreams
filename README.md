@@ -22,9 +22,10 @@ The active work is a port, not an art-direction exercise. GNF/HSMB tables, CSG e
 Bricker2/Hull cubes, the Hilbert Fleck sampler and the WGPU GBuffer/deferred/bloom/post
 path are implemented, with the structural pass now using a trilinear SDF volume rather
 than Hull cube proxies, the deferred pass adding a procedural sky/sun-shadow lighting
-model, a ring/disc portal with emissive neon, and screen-space glass/SSR. LPV, TAA, the real UGC edit list, HSMB vertex semantics and the
-shader-name hash map remain open; the port falls back to explicitly labelled authored
-scenes where the real container is unresolved.
+model, a ring/disc portal with emissive neon, screen-space glass/SSR, LPV GI, aggregate
+motion/focus blur and TAA. The real UGC edit list, HSMB alpha-to-UV semantics and the
+shader-name hash map remain open; authored scenes remain the verified fallback where the
+container is unresolved.
 
 ## Quick start
 

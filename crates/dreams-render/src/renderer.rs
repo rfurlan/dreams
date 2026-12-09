@@ -182,6 +182,18 @@ struct FleckGpu {
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct BrushVertex {
+    position: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BrushDrawRange {
+    index_start: u32,
+    index_count: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct BloomParams {
     params: [f32; 4],
 }
@@ -209,6 +221,10 @@ struct Frame {
     fleck_bind_group: wgpu::BindGroup,
     fleck_storage: wgpu::Buffer,
     fleck_count: u32,
+    brush_vertex_buffer: wgpu::Buffer,
+    brush_index_buffer: wgpu::Buffer,
+    brush_ranges: Vec<BrushDrawRange>,
+    mesh_instance_ranges: Vec<(u32, u32, u32)>,
     scene_color: wgpu::Texture,
     scene_view: wgpu::TextureView,
     _gbuffer_albedo: wgpu::Texture,
@@ -1261,6 +1277,48 @@ impl Frame {
             cache: None,
         });
 
+        let (brush_vertices, brush_indices, brush_ranges) =
+            build_brush_geometry(scene.hsmb.as_ref());
+        let brush_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("brush_vertices"),
+            contents: bytemuck::cast_slice(&brush_vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let brush_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("brush_indices"),
+            contents: bytemuck::cast_slice(&brush_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let mut sorted_flecks = scene.flecks.clone();
+        sorted_flecks.sort_by_key(|fleck| fleck.mesh_index);
+        let mut mesh_instance_ranges: Vec<(u32, u32, u32)> = Vec::new();
+        for (index, fleck) in sorted_flecks.iter().enumerate() {
+            let mesh = fleck.mesh_index;
+            if let Some((last_mesh, _, count)) = mesh_instance_ranges.last_mut()
+                && *last_mesh == mesh
+            {
+                *count += 1;
+            } else {
+                mesh_instance_ranges.push((mesh, index as u32, 1));
+            }
+        }
+        let fleck_count = sorted_flecks.len() as u32;
+        let mut fleck_data: Vec<FleckGpu> = sorted_flecks.iter().map(fleck_gpu).collect();
+        if fleck_data.is_empty() {
+            fleck_data.push(FleckGpu {
+                origin: [0.0; 4],
+                normal: [0.0, 1.0, 0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 0.0],
+                color: [0.0; 4],
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                info: [0; 4],
+            });
+        }
+        let fleck_storage = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("flecks"),
+            contents: bytemuck::cast_slice(&fleck_data),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         let atlas_layers = scene
             .atlas
             .as_ref()
@@ -1278,23 +1336,6 @@ impl Frame {
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
-        });
-        let fleck_count = scene.flecks.len() as u32;
-        let mut fleck_data: Vec<FleckGpu> = scene.flecks.iter().map(fleck_gpu).collect();
-        if fleck_data.is_empty() {
-            fleck_data.push(FleckGpu {
-                origin: [0.0; 4],
-                normal: [0.0, 1.0, 0.0, 0.0],
-                tangent: [1.0, 0.0, 0.0, 0.0],
-                color: [0.0; 4],
-                uv_rect: [0.0, 0.0, 1.0, 1.0],
-                info: [0; 4],
-            });
-        }
-        let fleck_storage = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("flecks"),
-            contents: bytemuck::cast_slice(&fleck_data),
-            usage: wgpu::BufferUsages::STORAGE,
         });
         let fleck_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fleck_layout"),
@@ -1361,7 +1402,15 @@ impl Frame {
             vertex: wgpu::VertexState {
                 module: &fleck_shader,
                 entry_point: Some("vs"),
-                buffers: &[],
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<BrushVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x3,
+                        offset: 0,
+                        shader_location: 0,
+                    }],
+                })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -1615,6 +1664,10 @@ impl Frame {
             fleck_bind_group,
             fleck_storage,
             fleck_count,
+            brush_vertex_buffer,
+            brush_index_buffer,
+            brush_ranges,
+            mesh_instance_ranges,
             scene_color,
             scene_view,
             _gbuffer_albedo: gbuffer_albedo,
@@ -1854,7 +1907,19 @@ impl Frame {
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
             pass.set_bind_group(1, &self.fleck_bind_group, &[]);
             pass.set_pipeline(&self.fleck_pipeline);
-            pass.draw(0..6, 0..self.fleck_count);
+            pass.set_vertex_buffer(0, self.brush_vertex_buffer.slice(..));
+            pass.set_index_buffer(self.brush_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            for (mesh, instance_start, instance_count) in &self.mesh_instance_ranges {
+                if let Some(range) = self.brush_ranges.get(*mesh as usize)
+                    && range.index_count > 0
+                {
+                    pass.draw_indexed(
+                        range.index_start..range.index_start + range.index_count,
+                        0,
+                        *instance_start..*instance_start + *instance_count,
+                    );
+                }
+            }
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2175,6 +2240,51 @@ fn create_atlas(
     (texture, view)
 }
 
+fn build_brush_geometry(
+    hsmb: Option<&dreams_formats::Hsmb>,
+) -> (Vec<BrushVertex>, Vec<u32>, Vec<BrushDrawRange>) {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let mut ranges = Vec::new();
+    if let Some(hsmb) = hsmb {
+        for mesh in &hsmb.meshes {
+            let index_start = indices.len() as u32;
+            if mesh.valid && mesh.index_count > 0 {
+                let dest_vertex_start = vertices.len() as u32;
+                for vertex in 0..mesh.vertex_count {
+                    let source = mesh.vertex_start as usize + vertex as usize;
+                    if let Some(raw) = hsmb.raw_vertex(source) {
+                        let normalize = |v: u16| (v as f32 / 65535.0) * 2.0 - 1.0;
+                        vertices.push(BrushVertex {
+                            position: [normalize(raw[0]), normalize(raw[1]), normalize(raw[2])],
+                        });
+                    }
+                }
+                if let Ok(mesh_indices) = hsmb.mesh_indices(mesh) {
+                    indices.extend(
+                        mesh_indices
+                            .into_iter()
+                            .map(|index| dest_vertex_start + index as u32),
+                    );
+                }
+            }
+            ranges.push(BrushDrawRange {
+                index_start,
+                index_count: indices.len() as u32 - index_start,
+            });
+        }
+    }
+    if vertices.is_empty() {
+        vertices.push(BrushVertex {
+            position: [0.0, 0.0, 0.0],
+        });
+    }
+    if indices.is_empty() {
+        indices.extend([0u32, 0, 0]);
+    }
+    (vertices, indices, ranges)
+}
+
 fn fleck_gpu(fleck: &Fleck) -> FleckGpu {
     FleckGpu {
         origin: [fleck.origin[0], fleck.origin[1], fleck.origin[2], 1.0],
@@ -2192,7 +2302,7 @@ fn fleck_gpu(fleck: &Fleck) -> FleckGpu {
         ],
         color: [fleck.color[0], fleck.color[1], fleck.color[2], 1.0],
         uv_rect: fleck.uv_rect,
-        info: [fleck.brush_slice, fleck.ordinal, 0, 0],
+        info: [fleck.brush_slice, fleck.mesh_index, fleck.ordinal, 0],
     }
 }
 
