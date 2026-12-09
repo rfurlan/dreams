@@ -1,16 +1,17 @@
 @group(0) @binding(1) var<storage, read> bricks: array<vec4<f32>>;
-@group(0) @binding(2) var<storage, read_write> gbuf_a: array<vec4<f32>>;
-@group(0) @binding(3) var<storage, read_write> gbuf_b: array<vec4<f32>>;
-@group(0) @binding(4) var<storage, read_write> gbuf_c: array<vec4<f32>>;
-@group(0) @binding(5) var<storage, read_write> gbuf_d: array<vec4<f32>>;
-@group(0) @binding(6) var<storage, read_write> motion_out: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> coarse_bricks: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> gbuf_a: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read_write> gbuf_b: array<vec4<f32>>;
+@group(0) @binding(5) var<storage, read_write> gbuf_c: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read_write> gbuf_d: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read_write> motion_out: array<vec4<f32>>;
 
 struct TraceHit {
     hit: bool,
     t: f32,
 };
 
-fn brick_min(p: vec3<f32>) -> f32 {
+fn fine_brick_min(p: vec3<f32>) -> f32 {
     let q = (p - BOUNDS_MIN) / BRICK_SIZE;
     let i = vec3<i32>(floor(q));
     let x = clamp(i.x, 0, GRID_I.x - 1);
@@ -18,6 +19,20 @@ fn brick_min(p: vec3<f32>) -> f32 {
     let z = clamp(i.z, 0, GRID_I.z - 1);
     let idx = u32(x) + GRID_U.x * (u32(y) + GRID_U.y * u32(z));
     return bricks[idx].x;
+}
+
+fn coarse_brick_min(p: vec3<f32>) -> f32 {
+ let q = (p - BOUNDS_MIN) / (BRICK_SIZE * 2.0);
+ let i = vec3<i32>(floor(q));
+ let ix = clamp(i.x, 0, 7);
+ let iy = clamp(i.y, 0, 3);
+ let iz = clamp(i.z, 0, 7);
+ let idx = u32(ix) + 8u * (u32(iy) + 4u * u32(iz));
+ return coarse_bricks[idx].x;
+}
+
+fn brick_min(p: vec3<f32>) -> f32 {
+ return max(fine_brick_min(p), coarse_brick_min(p));
 }
 
 fn trace(ro: vec3<f32>, rd: vec3<f32>) -> TraceHit {

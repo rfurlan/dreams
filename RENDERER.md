@@ -1,7 +1,10 @@
 # Dreams renderer — evolving model and PoC
 
 Living model of the Dreams (BubbleBath) renderer and the Rust/WGPU proof of concept.
-Ghidra evidence and function addresses are in `docs/pipeline-map.md`.
+Ghidra evidence and function addresses are in `docs/pipeline-map.md`. A user-provided
+`INTEL.md` brief identifies the shipped architecture as a hybrid Brick/Fleck renderer,
+not a pure raymarcher; the PoC now includes a Fleck splat surface layer on top of the
+SDF/brick structural pass.
 
 ## 1. Recovered Dreams pipeline
 
@@ -13,6 +16,7 @@ FrameConstants / GfxContext / FrameGraph
   -> LPV (RGB flux injection, ping-pong propagation, smoothing)
   -> SunShadow / SpotShadow / OrthoShadow
   -> Hull (voxel cube emit/intersect/scan/scatter, RasterZ, HalfResDepth)
+  -> Fleck surface samples (Hilbert-ordered) -> textured brush quads/splats
   -> Brushstroke / ModelBrushstroke (compute instance remap, prelit colour)
   -> Shading GBuffer A/B/C/D (+ multi-slice), ShadingQuery
   -> Reflect / SSR / HalfRes+QuatRes RasterZ
@@ -42,6 +46,7 @@ pass graph is explicit and every stage can be dumped.
 | Pass | WGSL | Reads / writes |
 |---|---|---|
 | Brick build (CPU) | — | conservative brick distance bounds, updated for the animated orb |
+| Fleck splats | `fleck.wgsl` | 21k surface samples -> instanced brush quads, stochastic discard, alpha coverage |
 | G-buffer | `gbuffer.wgsl` | A=albedo+material, B=normal+roughness, C=world+depth, D=emissive+AO, motion |
 | LPV inject | `lpv_inject.wgsl` | RGB flux at surface cells |
 | LPV propagate | `lpv_propagate.wgsl` | 12 ping-pong diffusion iterations |
@@ -71,6 +76,7 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 |---|---|---|
 | Bricker2 / chunk voxels | CPU brick bounds + GPU SDF trace | approximate |
 | Hull voxel cube raster | GBuffer ray trace; no cube emit/scan | simplified |
+| Fleck surface renderer | grid-sampled SDF surface points -> camera-facing alpha quads -> stochastic coverage + TAA | approximate |
 | Brushstroke / ModelBrushstroke | SDF capsule ribbons | approximate |
 | Shading GBuffer A-D | 4 storage buffers + motion | implemented |
 | SolidOcclusion / ConeTrace | 5-direction SDF sky visibility | approximate |
@@ -91,8 +97,10 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 | VR / multi-slice | not implemented | missing |
 | Panorama / Screen layer | not implemented | missing |
 
-We can reasonably assert a **feature-level match for the core Dreams renderer plus portal,
-UI, and transition layers**. This is not binary, asset, or pixel-format fidelity: the scene is
+We can reasonably assert a **feature-level match for the core Dreams renderer plus Fleck,
+portal, UI, and transition layers**. The structural path is still a hybrid SDF/brick
+trace; the Fleck layer is a surface-detail approximation, not the shipped Hilbert/SVO
+surface sampler. This is not binary, asset, or pixel-format fidelity: the scene is
 synthetic and exact GBuffer/Hull encodings remain unknown.
 
 ## 3. Scene
@@ -100,8 +108,9 @@ synthetic and exact GBuffer/Hull encodings remain unknown.
 The complex gallery scene exercises the full PoC: a patterned ground, central SDF/CSG
 sculpture on a pedestal, brushstroke ribbons, emissive splats, floating orbs, an animated
 orb, a screen-space refracting glass sphere, a mirror sphere, a portal gate ring, and
-background columns. Scene SDFs exist in Rust (brick builds) and WGSL (tracing/material
-lookup).
+background columns. The CPU surface sampler produces ~21,000 Flecks at 0.08 world
+spacing; each becomes an instanced alpha-tested brush quad. Scene SDFs exist in Rust
+(brick/Fleck builds) and WGSL (tracing/material lookup).
 
 ## 4. Running
 
@@ -126,24 +135,24 @@ Options:
 | `--motion-blur` | 0.03 | motion-blur strength |
 | `--ui` | off | enable the alpha/UI overlay |
 | `--transition` | 0.0 | diagonal wipe amount against the previous frame |
-| `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR |
+| `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck coverage |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
 ## 5. Verification
 
-![PoC render](renders/2026-12-09_0458_all-features.png)
+![Fleck PoC render](renders/2026-12-09_0508_fleck-final.png)
 
-![UI overlay](renders/2026-12-09_0458_all-features-ui.png)
+![Fleck UI overlay](renders/2026-12-09_0508_fleck-final-ui.png)
+
+![Isolated Fleck layer](renders/2026-12-09_0509_fleck-layer.png)
 
 ![Transition](renders/2026-12-09_0458_transition.png)
 
-![Pipeline debug montage](renders/2026-12-09_0459_pipeline-debug-montage.png)
-
-- Final render: `renders/2026-12-09_0458_all-features.png`, 1280x720, 16 TAA frames,
-  NVIDIA RTX 2070 Vulkan, ~9 s.
-- UI variant: `renders/2026-12-09_0458_all-features-ui.png`.
+- Fleck final: `renders/2026-12-09_0508_fleck-final.png`, 1280x720, 16 TAA frames,
+  NVIDIA RTX 2070 Vulkan, ~10 s.
+- UI variant: `renders/2026-12-09_0508_fleck-final-ui.png`.
+- Isolated Fleck coverage: `renders/2026-12-09_0509_fleck-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
-- Final montage: `renders/2026-12-09_0459_pipeline-debug-montage.png`.
 - Debug views confirmed: albedo/material, normal/roughness, depth, sky visibility,
   LPV RGB, bloom, post-SSR shading and final composite.
 - `cargo test -p dreams-poc-renderer` parses every WGSL module with `naga`.
@@ -151,6 +160,11 @@ Options:
 
 ## 6. Remaining gaps and fidelity risks
 
+- Flecks are sampled on a regular SDF grid, not from Hilbert-ordered SDF bricks; the
+  artist brush texture atlas and alpha-to-coverage path are approximated by procedural
+  quads and stochastic discard.
+- Structural geometry is still SDF-raymarched; the shipped cube/brick object-order path
+  and Hull key format are not replicated.
 - Exact `GBufferA/B/C/D` channel packing and multi-slice layout are unknown.
 - Brick encoding, atlas layout, Hull key/cube format and the cube raster path are not
   replicated.
@@ -171,4 +185,8 @@ Options:
   bloom, post, debug views.
 - 2026-12-08: SSR, DOF, motion blur, spot/fill shadows, glass, two-scale bloom.
 - 2026-12-09: complex gallery scene, screen-space glass refraction, portal camera/composite,
-  animated orb with per-frame bricks, UI/alpha overlay, transition wipe, three-scale bloom.
+  animated orb with per-frame bricks, UI/alpha overlay, transition wipe, three-scale bloom,
+  hierarchical brick bounds.
+- 2026-12-09: pivoted to the hybrid Fleck direction after reading `INTEL.md`; added a
+  21k-sample Fleck surface layer, instanced alpha quads, stochastic coverage and TAA;
+  added isolated Fleck debug output. The structural pass remains a PoC trace.

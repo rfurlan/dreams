@@ -26,6 +26,7 @@ const GLASS: &str = include_str!("glass.wgsl");
 const PORTAL: &str = include_str!("portal.wgsl");
 const UI: &str = include_str!("ui.wgsl");
 const TRANSITION: &str = include_str!("transition.wgsl");
+const FLECK: &str = include_str!("fleck.wgsl");
 const DOF: &str = include_str!("dof.wgsl");
 const MOBLUR: &str = include_str!("moblur.wgsl");
 const BLOOM2: &str = include_str!("bloom2.wgsl");
@@ -43,6 +44,16 @@ fn program(parts: &[&str]) -> String {
         s.push('\n');
     }
     s
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct Fleck {
+    pos: [f32; 3],
+    normal: [f32; 3],
+    color: [f32; 3],
+    size: f32,
+    seed: f32,
 }
 
 #[repr(C)]
@@ -194,17 +205,148 @@ fn scene_sdf(p: [f32; 3], t: f32) -> f32 {
         .min(columns)
 }
 
-fn build_bricks(t: f32) -> Vec<[f32; 4]> {
+fn fleck_hash(p: [f32; 3]) -> f32 {
+    let v = (p[0] * 12.9898 + p[1] * 78.233 + p[2] * 37.719).sin() * 43758.5453;
+    v.fract().abs()
+}
+
+fn fleck_color(p: [f32; 3]) -> [f32; 3] {
+    let dg = p[1] + 1.0;
+    let dp = sd_cylinder_y([p[0], p[1] + 0.82, p[2]], 0.18, 1.75);
+    let ds = sd_sphere([p[0] + 1.05, p[1] + 0.15, p[2]], 0.75);
+    let dt = sd_torus([p[0] - 0.95, p[1] + 0.42, p[2]], 0.6, 0.18);
+    let db = sd_round_box(
+        [p[0] + 0.15, p[1] + 0.32, p[2] - 0.95],
+        [0.5, 0.3, 0.42],
+        0.1,
+    );
+    let dr = ribbon_sdf(p);
+    let dsp = splat_sdf(p);
+    let df = floater_sdf(p, 0.0);
+    let dm = sd_sphere([p[0] + 2.95, p[1] + 0.55, p[2] - 0.15], 0.42);
+    let dgate = sd_ring_xy([p[0], p[1] - 0.05, p[2] + 3.15], 1.9, 0.12);
+    let mut dc = sd_round_box(
+        [p[0] + 3.5, p[1] - 0.2, p[2] + 2.5],
+        [0.28, 1.3, 0.28],
+        0.08,
+    );
+    dc = dc.min(sd_round_box(
+        [p[0] - 3.5, p[1] - 0.2, p[2] + 2.5],
+        [0.28, 1.3, 0.28],
+        0.08,
+    ));
+    let mut best = dg;
+    let mut c = [0.045, 0.08, 0.075];
+    if dp < best {
+        best = dp;
+        c = [0.18, 0.2, 0.22];
+    }
+    if ds < best {
+        best = ds;
+        c = [0.95, 0.35, 0.16];
+    }
+    if dt < best {
+        best = dt;
+        c = [0.1, 0.62, 0.74];
+    }
+    if db < best {
+        best = db;
+        c = [0.55, 0.2, 0.62];
+    }
+    if dr < best {
+        best = dr;
+        c = if p[0] < 0.0 {
+            [0.95, 0.6, 0.18]
+        } else {
+            [0.12, 0.7, 0.78]
+        };
+    }
+    if dsp < best {
+        best = dsp;
+        c = [0.98, 0.55, 0.16];
+    }
+    if df < best {
+        best = df;
+        c = if p[0] > 0.0 {
+            [0.2, 0.7, 0.95]
+        } else {
+            [1.0, 0.55, 0.15]
+        };
+        if p[2] > 0.35 {
+            c = [0.95, 0.25, 0.55];
+        }
+    }
+    if dm < best {
+        best = dm;
+        c = [0.04, 0.05, 0.06];
+    }
+    if dgate < best {
+        best = dgate;
+        c = [0.75, 0.2, 0.95];
+    }
+    if dc < best {
+        c = [0.1, 0.12, 0.14];
+    }
+    c
+}
+
+fn build_flecks() -> Vec<Fleck> {
+    let spacing = 0.08f32;
+    let nx = ((BOUNDS_MAX[0] - BOUNDS_MIN[0]) / spacing).ceil() as i32;
+    let ny = ((BOUNDS_MAX[1] - BOUNDS_MIN[1]) / spacing).ceil() as i32;
+    let nz = ((BOUNDS_MAX[2] - BOUNDS_MIN[2]) / spacing).ceil() as i32;
+    let mut out = Vec::new();
+    let mut samples = 0u64;
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                samples += 1;
+                let h = fleck_hash([x as f32, y as f32, z as f32]);
+                let p = [
+                    BOUNDS_MIN[0] + (x as f32 + 0.2 + 0.6 * h) * spacing,
+                    BOUNDS_MIN[1] + (y as f32 + 0.2 + 0.6 * h) * spacing,
+                    BOUNDS_MIN[2] + (z as f32 + 0.2 + 0.6 * h) * spacing,
+                ];
+                let d = scene_sdf(p, 0.0);
+                if d.abs() > spacing * 0.35 {
+                    continue;
+                }
+                let e = 0.008;
+                let n = [
+                    scene_sdf([p[0] + e, p[1], p[2]], 0.0) - scene_sdf([p[0] - e, p[1], p[2]], 0.0),
+                    scene_sdf([p[0], p[1] + e, p[2]], 0.0) - scene_sdf([p[0], p[1] - e, p[2]], 0.0),
+                    scene_sdf([p[0], p[1], p[2] + e], 0.0) - scene_sdf([p[0], p[1], p[2] - e], 0.0),
+                ];
+                let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(0.0001);
+                out.push(Fleck {
+                    pos: p,
+                    normal: [n[0] / nl, n[1] / nl, n[2] / nl],
+                    color: {
+                        let c = fleck_color(p);
+                        let k = 0.82 + 0.36 * h;
+                        [c[0] * k, c[1] * k, c[2] * k]
+                    },
+                    size: spacing * (0.9 + 0.9 * h),
+                    seed: h,
+                });
+            }
+        }
+    }
+    eprintln!("fleck samples: {samples}, surface: {}", out.len());
+    out
+}
+
+fn build_bricks_grid(t: f32, dims: [u32; 3]) -> Vec<[f32; 4]> {
     let size = [
-        (BOUNDS_MAX[0] - BOUNDS_MIN[0]) / GRID[0] as f32,
-        (BOUNDS_MAX[1] - BOUNDS_MIN[1]) / GRID[1] as f32,
-        (BOUNDS_MAX[2] - BOUNDS_MIN[2]) / GRID[2] as f32,
+        (BOUNDS_MAX[0] - BOUNDS_MIN[0]) / dims[0] as f32,
+        (BOUNDS_MAX[1] - BOUNDS_MIN[1]) / dims[1] as f32,
+        (BOUNDS_MAX[2] - BOUNDS_MIN[2]) / dims[2] as f32,
     ];
     let half_diag = 0.5 * (size[0] * size[0] + size[1] * size[1] + size[2] * size[2]).sqrt();
-    let mut out = Vec::with_capacity((GRID[0] * GRID[1] * GRID[2]) as usize);
-    for z in 0..GRID[2] {
-        for y in 0..GRID[1] {
-            for x in 0..GRID[0] {
+    let mut out = Vec::with_capacity((dims[0] * dims[1] * dims[2]) as usize);
+    for z in 0..dims[2] {
+        for y in 0..dims[1] {
+            for x in 0..dims[0] {
                 let lo = [
                     BOUNDS_MIN[0] + x as f32 * size[0],
                     BOUNDS_MIN[1] + y as f32 * size[1],
@@ -237,6 +379,14 @@ fn build_bricks(t: f32) -> Vec<[f32; 4]> {
     out
 }
 
+fn build_bricks(t: f32) -> Vec<[f32; 4]> {
+    build_bricks_grid(t, GRID)
+}
+
+fn build_coarse_bricks(t: f32) -> Vec<[f32; 4]> {
+    build_bricks_grid(t, [8, 4, 8])
+}
+
 fn halton(mut index: u32, base: u32) -> f32 {
     let mut f = 1.0;
     let mut r = 0.0;
@@ -256,6 +406,7 @@ struct Renderer {
     params: wgpu::Buffer,
     portal_params: wgpu::Buffer,
     bricks: wgpu::Buffer,
+    coarse_bricks: wgpu::Buffer,
     colour: wgpu::Buffer,
     portal_colour: wgpu::Buffer,
     history: wgpu::Buffer,
@@ -280,6 +431,15 @@ struct Renderer {
     transition_pipeline: wgpu::ComputePipeline,
     transition_bg: wgpu::BindGroup,
     transition_out: wgpu::Buffer,
+    fleck_pipeline: wgpu::RenderPipeline,
+    fleck_bg: wgpu::BindGroup,
+    fleck_vertex_buffer: wgpu::Buffer,
+    fleck_count: u32,
+    fleck_color: wgpu::Texture,
+    fleck_color_view: wgpu::TextureView,
+    fleck_depth_view: wgpu::TextureView,
+    fleck_pixels: wgpu::Buffer,
+    fleck_row_bytes: u32,
     ui_pipeline: wgpu::ComputePipeline,
     ui_bg: wgpu::BindGroup,
     ui_out: wgpu::Buffer,
@@ -299,6 +459,7 @@ struct Renderer {
     post_bg: wgpu::BindGroup,
     debug_pipeline: wgpu::ComputePipeline,
     debug_bg: wgpu::BindGroup,
+    debug_fleck_bg: wgpu::BindGroup,
 }
 
 fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
@@ -332,6 +493,84 @@ fn compute_pipeline(
     })
 }
 
+fn fleck_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("fleck"),
+        source: wgpu::ShaderSource::Wgsl(program(&[COMMON, FLECK]).into()),
+    });
+    let attrs = [
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: 0,
+            shader_location: 0,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: 12,
+            shader_location: 1,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: 24,
+            shader_location: 2,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32,
+            offset: 36,
+            shader_location: 3,
+        },
+        wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32,
+            offset: 40,
+            shader_location: 4,
+        },
+    ];
+    let layout = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Fleck>() as u64,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &attrs,
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("fleck"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            buffers: &[Some(layout)],
+            compilation_options: Default::default(),
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba32Float,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 fn bind_group(
     device: &wgpu::Device,
     label: &str,
@@ -360,12 +599,66 @@ impl Renderer {
         let lpv_cells = LPV_DIM[0] as u64 * LPV_DIM[1] as u64 * LPV_DIM[2] as u64;
         let lpv_bytes = lpv_cells * 16;
 
+        let flecks = build_flecks();
+        let fleck_count = flecks.len() as u32;
+        eprintln!("surface flecks: {fleck_count}");
+        let fleck_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fleck_vertices"),
+            contents: bytemuck::cast_slice(&flecks),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        let fleck_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fleck_color"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let fleck_color_view = fleck_color.create_view(&Default::default());
+        let fleck_depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fleck_depth"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let fleck_depth_view = fleck_depth.create_view(&Default::default());
+        let fleck_row_bytes = ((width as u64 * 16 + 255) / 256 * 256) as u32;
+        let fleck_pixels = storage_buffer(
+            &device,
+            "fleck_pixels",
+            fleck_row_bytes as u64 * height as u64,
+        );
+        let fleck_pipeline = fleck_render_pipeline(&device);
+
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("params"),
             size: std::mem::size_of::<Params>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let fleck_bg = bind_group(
+            &device,
+            "fleck",
+            &fleck_pipeline.get_bind_group_layout(0),
+            &[&params],
+        );
         let portal_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("portal_params"),
             size: std::mem::size_of::<Params>() as u64,
@@ -375,6 +668,11 @@ impl Renderer {
         let bricks = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bricks"),
             contents: bytemuck::cast_slice(&build_bricks(0.0)),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+        let coarse_bricks = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("coarse_bricks"),
+            contents: bytemuck::cast_slice(&build_coarse_bricks(0.0)),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
 
@@ -412,7 +710,14 @@ impl Renderer {
             "gbuffer",
             &gbuffer_pipeline.get_bind_group_layout(0),
             &[
-                &params, &bricks, &gbuf_a, &gbuf_b, &gbuf_c, &gbuf_d, &motion,
+                &params,
+                &bricks,
+                &coarse_bricks,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &motion,
             ],
         );
         let gbuffer_portal_bg = bind_group(
@@ -422,6 +727,7 @@ impl Renderer {
             &[
                 &portal_params,
                 &bricks,
+                &coarse_bricks,
                 &gbuf_a,
                 &gbuf_b,
                 &gbuf_c,
@@ -472,7 +778,16 @@ impl Renderer {
             &device,
             "shading",
             &shading_pipeline.get_bind_group_layout(0),
-            &[&params, &gbuf_a, &gbuf_b, &gbuf_c, &gbuf_d, &lpv_a, &colour],
+            &[
+                &params,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &lpv_a,
+                &fleck_pixels,
+                &colour,
+            ],
         );
         let shading_portal_bg = bind_group(
             &device,
@@ -485,6 +800,7 @@ impl Renderer {
                 &gbuf_c,
                 &gbuf_d,
                 &lpv_a,
+                &fleck_pixels,
                 &colour,
             ],
         );
@@ -619,6 +935,22 @@ impl Renderer {
                 &final_out,
             ],
         );
+        let debug_fleck_bg = bind_group(
+            &device,
+            "debug_fleck",
+            &debug_pipeline.get_bind_group_layout(0),
+            &[
+                &params,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &lpv_a,
+                &colour_ssr,
+                &fleck_pixels,
+                &final_out,
+            ],
+        );
 
         Self {
             device,
@@ -628,6 +960,7 @@ impl Renderer {
             params,
             portal_params,
             bricks,
+            coarse_bricks,
             colour,
             portal_colour,
             history,
@@ -652,6 +985,15 @@ impl Renderer {
             transition_pipeline,
             transition_bg,
             transition_out,
+            fleck_pipeline,
+            fleck_bg,
+            fleck_vertex_buffer,
+            fleck_count,
+            fleck_color,
+            fleck_color_view,
+            fleck_depth_view,
+            fleck_pixels,
+            fleck_row_bytes,
             ui_pipeline,
             ui_bg,
             ui_out,
@@ -671,6 +1013,7 @@ impl Renderer {
             post_bg,
             debug_pipeline,
             debug_bg,
+            debug_fleck_bg,
         }
     }
 
@@ -700,6 +1043,11 @@ impl Renderer {
             let jitter = [halton(frame + 1, 2) - 0.5, halton(frame + 1, 3) - 0.5];
             self.queue
                 .write_buffer(&self.bricks, 0, bytemuck::cast_slice(&build_bricks(t)));
+            self.queue.write_buffer(
+                &self.coarse_bricks,
+                0,
+                bytemuck::cast_slice(&build_coarse_bricks(t)),
+            );
             let params = Params {
                 size: [
                     self.width as f32,
@@ -715,7 +1063,7 @@ impl Renderer {
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
                 prev_misc: [prev_jitter[0], prev_jitter[1], 0.0, 0.0],
                 grid: [debug as f32, focus, dof_strength, motion_blur],
-                fx: [transition, 0.0, 0.0, 0.0],
+                fx: [transition, self.fleck_row_bytes as f32 / 4.0, 0.0, 0.0],
             };
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -790,6 +1138,56 @@ impl Renderer {
                 &self.portal_colour,
                 0,
                 self.width as u64 * self.height as u64 * 16,
+            );
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("flecks"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.fleck_color_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.fleck_depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.fleck_pipeline);
+                pass.set_bind_group(0, &self.fleck_bg, &[]);
+                pass.set_vertex_buffer(0, self.fleck_vertex_buffer.slice(..));
+                pass.draw(0..4, 0..self.fleck_count);
+            }
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.fleck_color,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &self.fleck_pixels,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.fleck_row_bytes),
+                        rows_per_image: Some(self.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                },
             );
             self.pass(
                 &mut encoder,
@@ -880,7 +1278,11 @@ impl Renderer {
                     &mut encoder,
                     "debug",
                     &self.debug_pipeline,
-                    &self.debug_bg,
+                    if debug == 8 {
+                        &self.debug_fleck_bg
+                    } else {
+                        &self.debug_bg
+                    },
                     (self.width.div_ceil(8), self.height.div_ceil(8), 1),
                 );
             }
@@ -1111,6 +1513,7 @@ mod tests {
                 "transition",
                 super::program(&[super::COMMON, super::TRANSITION]),
             ),
+            ("fleck", super::program(&[super::COMMON, super::FLECK])),
         ]
     }
 
