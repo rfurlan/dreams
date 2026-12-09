@@ -64,7 +64,7 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | Prelit | parameterized color path; exact `BrushstrokePreLitMesh` ordering open | `FUN_012e8470`, `FUN_012e8820` |
 | GBuffer A-D | SDF-volume raymarch MRT albedo/normal/world/aux at half-float precision | `FUN_0133f440` |
 | LPV | not yet ported | `FUN_013015c0` |
-| Deferred shading | sun + ambient + rim from GBuffer A-D | `FUN_01341210` |
+| Deferred shading | procedural sky/clouds, sun shadow rays, sky ambient, rim and distance fog from GBuffer A-D | `FUN_01341210` |
 | TAA / bloom / post | bloom compute + ACES/gamma post; TAA not yet ported | pipeline map |
 
 ## Status matrix
@@ -79,7 +79,7 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | CSG/SDF | implemented CPU | authored scene schema; real UGC reader blocked |
 | Bricker2/Hull | implemented CPU reference | recovered stage names, conservative bounds, 16x8x16 default |
 | Fleck renderer | implemented WGPU | dense surface sampling, camera-facing billboards, depth test, cropped brush UVs, temporal accumulation; POC comparison uses procedural brush fallback until HSMB UV semantics are decoded |
-| Frame graph | implemented partial | 128³ trilinear SDF raymarch -> GBuffer A-D -> deferred -> Fleck -> 16-frame accumulation -> bloom -> post; LPV/motion remain open |
+| Frame graph | implemented partial | 128³ trilinear SDF raymarch -> GBuffer A-D -> sky/sun-shadow deferred -> Fleck -> 16-frame accumulation -> bloom -> post; LPV/motion remain open |
 | Golden tests | implemented | 512x288 Fleck golden MAE <= 2 |
 
 ## Verification

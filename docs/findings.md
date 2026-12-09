@@ -351,3 +351,13 @@ each GNF slice to its alpha bounding box, depth-tests against the structural SDF
 accumulates 16 frames. For the POC comparison only, the recovered POC procedural brush
 atlas is used because the real GNF alpha slices are strips and the HSMB UV/mesh mapping
 is not decoded; the GNF/HSMB path remains active for `fleck_gallery.json`.
+
+
+### Sky and lighting pass (2026-12-09)
+
+The deferred pass now reconstructs the camera ray, replaces the flat background with a
+procedural gradient/cloud/sun sky, and uses an SDF sun-shadow ray from the structural hit
+point. GBuffer albedo alpha carries the shadow term; the deferred shader combines sky
+ambient, a warm sun, rim and distance fog. POC exposure/bloom (`0.76` / `0.42`) are used
+for the gallery comparison. This is still a feature-level approximation: it does not
+include Dreams' sky textures, SH/reflection probes, portal/glass/SSR, or its exact grade.

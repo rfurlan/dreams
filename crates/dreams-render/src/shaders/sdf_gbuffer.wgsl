@@ -68,6 +68,22 @@ fn ray_box(origin: vec3<f32>, direction: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(enter, exit);
 }
 
+fn shadow_factor(p: vec3<f32>) -> f32 {
+    let light = normalize(camera.sun.xyz);
+    var t = 0.06;
+    for (var i = 0u; i < 72u; i = i + 1u) {
+        let sample = sample_volume(p + light * t);
+        if (sample.x < 0.006) {
+            return 0.0;
+        }
+        t += clamp(sample.x, 0.025, 0.35);
+        if (t > 22.0) {
+            break;
+        }
+    }
+    return 1.0;
+}
+
 fn material_colour(material: u32) -> vec3<f32> {
     let palette = array<vec3<f32>, 6>(
         vec3<f32>(0.18, 0.20, 0.22),
@@ -135,7 +151,8 @@ fn fs(in: VOut) -> FOut {
         - sample_volume(hit_point - vec3<f32>(0.0, 0.0, e)).x;
     let normal = normalize(vec3<f32>(nx, ny, nz));
     let material = u32(clamp(hit_sample.y, 0.0, 5.0));
-    out.albedo = vec4<f32>(material_colour(material), 1.0);
+    let shadow = shadow_factor(hit_point + normal * 0.035);
+    out.albedo = vec4<f32>(material_colour(material), shadow);
     out.normal_rough = vec4<f32>(normal, 0.65);
     out.world = vec4<f32>(hit_point, 1.0);
     out.aux = vec4<f32>(1.0, 0.0, 0.0, 1.0);
