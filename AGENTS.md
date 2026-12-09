@@ -57,8 +57,11 @@ passcode; the image key is already recoverable.
 
 ## Renderer findings (initial)
 
-See [`docs/findings.md`](docs/findings.md) for evidence. Summary:
+See [`docs/findings.md`](docs/findings.md) for evidence and
+[`docs/pipeline-map.md`](docs/pipeline-map.md) for the Ghidra-backed pipeline map. Summary:
 
+- Main frame renderer: `FUN_00c19f60` (`src/game/renderer.cpp`), 655 call sites; the
+  scene sequence runs twice (stereo/multi-slice), then final composite.
 - Deferred, multi-slice G-buffer pipeline: `GfxID_Shading_GBufferA/B/C/D`,
   `...MultiSlice`, `GfxID_Reflect_GBufferC`.
 - Voxel/CSG core: `src/gfx/csg/bricker2.cpp`, `chunk.cpp`, `sweep.cpp`, `brdf.cpp`;
@@ -81,8 +84,11 @@ See [`docs/findings.md`](docs/findings.md) for evidence. Summary:
 | `extract/` | C# PKG/PFS/PFSC extractor; masks the new-crypt flag |
 | `scripts/setup-tools.sh` | pinned, no-sudo toolchain installer |
 | `scripts/extract-relevant.sh` | selective extraction (no videos/dev levels) + unself |
+| `scripts/ghidra/` | headless analysis helpers: disable heavy analyzers, string xrefs, ordered calls, decompile |
 | `crates/poc-renderer/` | headless WGPU compute SDF raymarcher |
 | `docs/findings.md` | evidence, formats, renderer hypotheses |
+| `docs/pipeline-map.md` | Ghidra-backed frame pipeline and function anchors |
+| `scripts/ghidra/README.md` | helper usage and bounded-analysis recipe |
 | `docs/poc.png` | baseline render |
 | `work/` | extracted data, Ghidra projects, logs (ignored) |
 | `tools/` | third-party installs (ignored) |
@@ -92,11 +98,24 @@ See [`docs/findings.md`](docs/findings.md) for evidence. Summary:
 1. **Extract** with `./scripts/extract-relevant.sh`. Keep `work/` out of git.
 2. **Unself** SELF/PRX before analysis; `ps4_unself` outputs `.elf` next to the input.
 3. **Triage** with `strings`, `readelf`, `xxd`, `file`, `7zz`, Python `lz4`/`xxhash`.
-4. **Static analysis** with Ghidra:
+4. **Static analysis** with Ghidra. Full auto-analysis spends unbounded time in
+   `DecompilerSwitchAnalyzer`; use the bounded recipe:
    ```bash
-   tools/bin/ghidra work/ghidra dreams -import work/extracted/eboot.elf
+   tools/bin/ghidra work/ghidra Dreams -import work/extracted/eboot.elf -overwrite \
+     -analysisTimeoutPerFile 300 \
+     -scriptPath "$PWD/scripts/ghidra" \
+     -preScript DisableHeavyAnalyzers.java \
+     -postScript MapRenderer.java "$PWD/work/ghidra/out"
    ```
-5. **Document** confirmed behavior in `docs/findings.md`; keep speculation labelled.
+   Then query the saved program read-only:
+   ```bash
+   tools/bin/ghidra work/ghidra Dreams -process eboot.elf -noanalysis -readOnly \
+     -scriptPath "$PWD/scripts/ghidra" \
+     -postScript CallOrder.java "$PWD/work/ghidra/out/call_order.csv" <addresses...>
+   ```
+   `GfxID_*` names have no direct xrefs; use `src/gfx/*` anchors and ordered calls.
+5. **Document** confirmed behavior in `docs/findings.md` and `docs/pipeline-map.md`;
+   keep speculation labelled.
 6. **PoC**: change one variable at a time in `crates/poc-renderer`, render to PNG, compare.
 7. **Verify** before claiming progress: build, unit test the WGSL, run the renderer, inspect
    the PNG; for extractor changes, run `info`/`list` against the real package.

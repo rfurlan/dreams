@@ -12,8 +12,9 @@ Only original code, notes, and tooling bootstrap files are published here.
 |---|---|
 | PS4 PKG / PFS extraction | Working: `extract/DreamsExtract.cs` + LibOrbisPkg |
 | SELF → ELF | Working: `ps4_unself` on `eboot.bin` / `.prx` |
-| Static renderer inventory | Initial: 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
-| Renderer architecture | Hypothesis documented in [`docs/findings.md`](docs/findings.md) |
+| Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
+| Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
+| Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
 | WGPU proof of concept | Baseline SDF raymarcher: `crates/poc-renderer` |
 | Dreams-accurate reconstruction | Not yet; next milestone is bricked-voxel SDF + deferred passes |
 
@@ -45,8 +46,10 @@ AGENTS.md                 project instructions and findings for future agents
 extract/                  C# selective PKG/PFS extractor (LibOrbisPkg)
 scripts/setup-tools.sh    pinned LibOrbisPkg, ps4_unself, JDK 25, Ghidra, 7-Zip
 scripts/extract-relevant.sh
+scripts/ghidra/           headless analysis helpers (xrefs, call order, decompile)
 crates/poc-renderer/      headless WGPU SDF raymarcher
 docs/findings.md          package, shader, and renderer notes
+docs/pipeline-map.md      Ghidra-backed frame pipeline and anchors
 tools/                    third-party installs (gitignored)
 work/                     extracted game data and analysis output (gitignored)
 source/                   the .pkg (gitignored)

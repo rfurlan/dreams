@@ -185,11 +185,42 @@ It is **not** a Dreams reconstruction. It exists to validate the Rust/WGPU/headl
 and to provide a place to swap in recovered brick/G-buffer stages. The next milestone is a
 bricked voxel SDF renderer, followed by a multi-slice G-buffer and LPV pass.
 
-## 7. Next experiments
+## 7. Ghidra analysis
+
+Ghidra 12.2 imported the 40 MB `eboot.elf` as `x86:LE:64:default:gcc`. The default
+`DecompilerSwitchAnalyzer` does not finish in reasonable time on this stripped binary;
+the analysis workflow in `scripts/ghidra/` disables the three decompiler analyzers before
+auto-analysis and bounds the remaining pass. The saved program has 746 functions touching
+renderer-related strings and 2,603 interesting string hits.
+
+Key anchors (full map in [`pipeline-map.md`](pipeline-map.md)):
+
+- Main frame renderer: `FUN_00c19f60` (`src/game/renderer.cpp`), 655 call sites.
+  The scene sequence runs twice (`0x00c25080..0x00c26963`, then
+  `0x00c28fc0..0x00c2977c`) before the final composite, consistent with
+  stereo/multi-slice rendering.
+- Frame graph/context: `FUN_01391260`, `FUN_013b4650`.
+- Bricker2: `FUN_0126f740` (33 Bricker2 calls); chunk/sweep `FUN_01280290`,
+  `FUN_012796b0`, `FUN_012920f0`.
+- Sky `FUN_0134cf90`/`FUN_0134ef80`; occlusion `FUN_013109a0`; cone trace
+  `FUN_012ed470`; LPV `FUN_013015c0` (17 subfunctions).
+- Sun shadow `FUN_01367810`/`FUN_01369f20`; spot shadow
+  `FUN_0135b120`/`FUN_0135b780`; ortho shadow `FUN_01319a90`/`FUN_0131a240`.
+- Hull `FUN_012f7590`/`FUN_012f80d0`/`FUN_012fb7e0`; brushstroke
+  `FUN_012e8e60`/`FUN_012e9d20`/`FUN_012ea5d0`; model brushstroke
+  `FUN_013092a0`/`FUN_01309540`.
+- Shading `FUN_0133f440`/`FUN_01341210`; grade+shading query `FUN_01342190`;
+  TAA `FUN_0137d1a0`/`FUN_0137d540`; post/bokeh `FUN_013302b0`.
+
+`GfxID_*` names have no direct code xrefs in this binary (they appear in a debug/name table); the
+ordered call graph plus `src/gfx/*` path anchors is the reliable mapping method.
+
+## 8. Next experiments
 
 1. Parse `dd.shaders` fully and map each `OrbShdr` blob to an entry/hash.
-2. Ghidra: locate `Bricker2*`, `Hull_*`, `GfxID_Shading_GBuffer*` call sites and recover
-   the dispatch graph.
+2. Decode the `FUN_00c19f60` G-buffer writes and the `GBufferA/B/C/D` channel packing
+   (decompile with a larger per-function budget or with the decompiler switch analysis
+   disabled at the project level).
 3. Decode `unimesh` and `HSMB`; check whether they carry the SDF/brushstroke data or only
    proxy meshes.
 4. Extract the GNF textures and identify G-buffer/BRDF/LUT inputs.
