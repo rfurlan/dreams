@@ -180,9 +180,10 @@ under `data/dev_levels` are development levels, not renderer code.
 - GBuffer A (albedo/material), B (normal/roughness), C (world/depth), D (emissive/AO);
 - LPV inject + 12 propagation iterations with trilinear lookup;
 - SDF sun, spot and fill shadows, 5-direction sky visibility;
-- SSR, depth-based DOF, motion blur, glass material;
+- SSR, depth-based DOF, motion blur, screen-space glass refraction;
+- portal camera/composite and UI/alpha overlay;
 - TAA history, two-scale bloom, ACES/contrast/saturation/vignette/grain;
-- PNG readback (`renders/2026-12-09_0434_full-pipeline.png`) and debug views (`--debug 1..7`).
+- PNG readback (`renders/2026-12-09_0454_all-features.png`) and debug views (`--debug 1..7`).
 
 It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
 [`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.

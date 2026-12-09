@@ -22,6 +22,9 @@ const BLOOM: &str = include_str!("bloom.wgsl");
 const POST: &str = include_str!("post.wgsl");
 const DEBUG: &str = include_str!("debug.wgsl");
 const SSR: &str = include_str!("ssr.wgsl");
+const GLASS: &str = include_str!("glass.wgsl");
+const PORTAL: &str = include_str!("portal.wgsl");
+const UI: &str = include_str!("ui.wgsl");
 const DOF: &str = include_str!("dof.wgsl");
 const MOBLUR: &str = include_str!("moblur.wgsl");
 const BLOOM2: &str = include_str!("bloom2.wgsl");
@@ -68,6 +71,19 @@ fn sd_torus(p: [f32; 3], major: f32, minor: f32) -> f32 {
     (qx * qx + p[1] * p[1]).sqrt() - minor
 }
 
+fn sd_ring_xy(p: [f32; 3], major: f32, minor: f32) -> f32 {
+    let qx = (p[0] * p[0] + p[1] * p[1]).sqrt() - major;
+    (qx * qx + p[2] * p[2]).sqrt() - minor
+}
+
+fn sd_cylinder_y(p: [f32; 3], h: f32, r: f32) -> f32 {
+    let dx = (p[0] * p[0] + p[2] * p[2]).sqrt() - r;
+    let dy = p[1].abs() - h;
+    let ox = dx.max(0.0);
+    let oy = dy.max(0.0);
+    (ox * ox + oy * oy).sqrt() + dx.max(dy).min(0.0)
+}
+
 fn sd_round_box(p: [f32; 3], b: [f32; 3], r: f32) -> f32 {
     let q = [p[0].abs() - b[0], p[1].abs() - b[1], p[2].abs() - b[2]];
     let outside = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
@@ -86,50 +102,96 @@ fn sd_capsule(p: [f32; 3], a: [f32; 3], b: [f32; 3], r: f32) -> f32 {
 }
 
 fn splat_sdf(p: [f32; 3]) -> f32 {
-    let mut d = sd_sphere([p[0] + 2.35, p[1] + 0.82, p[2] - 1.75], 0.2);
-    d = d.min(sd_sphere([p[0] - 2.15, p[1] + 0.84, p[2] + 1.45], 0.16));
-    d = d.min(sd_sphere([p[0] - 0.35, p[1] + 0.88, p[2] + 2.25], 0.13));
-    d = d.min(sd_sphere([p[0] + 0.25, p[1] + 0.86, p[2] - 2.35], 0.15));
-    d = d.min(sd_sphere([p[0] - 2.45, p[1] + 0.8, p[2] - 2.15], 0.11));
+    let mut d = sd_sphere([p[0] + 2.55, p[1] + 0.82, p[2] - 2.0], 0.2);
+    d = d.min(sd_sphere([p[0] - 2.4, p[1] + 0.84, p[2] + 1.55], 0.16));
+    d = d.min(sd_sphere([p[0] - 0.45, p[1] + 0.88, p[2] + 2.4], 0.13));
+    d = d.min(sd_sphere([p[0] + 0.3, p[1] + 0.86, p[2] - 2.5], 0.15));
+    d = d.min(sd_sphere([p[0] - 2.7, p[1] + 0.8, p[2] - 2.3], 0.11));
+    d = d.min(sd_sphere([p[0] + 3.0, p[1] + 0.86, p[2] - 0.8], 0.1));
     d
 }
 
-fn glass_sdf(p: [f32; 3]) -> f32 {
-    sd_sphere([p[0] - 2.35, p[1] - 0.55, p[2] - 0.4], 0.38)
+fn moving_orb_pos(t: f32) -> [f32; 3] {
+    [
+        1.7 * (t * 1.4).cos(),
+        0.9 + 0.2 * (t * 2.0).sin(),
+        -1.2 + 0.7 * (t * 1.1).sin(),
+    ]
 }
 
-fn scene_sdf(p: [f32; 3]) -> f32 {
-    let ground = p[1] + 1.0;
-    let sphere = sd_sphere([p[0] + 1.35, p[1] + 0.18, p[2] - 0.15], 0.78);
-    let torus = sd_torus([p[0] - 1.05, p[1] + 0.72, p[2] + 0.1], 0.72, 0.2);
-    let boxp = [p[0], p[1] + 0.62, p[2] + 1.1];
-    let boxp = sd_round_box(boxp, [0.55, 0.3, 0.42], 0.12);
-    let body = smin(smin(sphere, torus, 0.28), boxp, 0.18);
-    let mut ribbon = sd_capsule(p, [-2.5, -0.85, -1.5], [-1.2, -0.15, -2.1], 0.085);
-    ribbon = ribbon.min(sd_capsule(p, [-2.5, -0.85, -1.5], [-2.1, 0.2, -0.4], 0.07));
-    ribbon = ribbon.min(sd_capsule(p, [2.5, -0.88, 1.0], [1.15, 0.35, 1.85], 0.075));
-    ribbon = ribbon.min(sd_capsule(p, [2.5, -0.88, 1.0], [2.25, 0.15, -0.35], 0.06));
-    ribbon = ribbon.min(sd_capsule(p, [-1.7, -0.97, 1.9], [1.5, -0.97, 1.9], 0.055));
-    ribbon = ribbon.min(sd_capsule(
+fn floater_sdf(p: [f32; 3], t: f32) -> f32 {
+    let mut d = sd_sphere([p[0] + 2.2, p[1] - 0.75, p[2] + 1.1], 0.18);
+    d = d.min(sd_sphere([p[0] - 2.25, p[1] - 0.65, p[2] - 0.8], 0.15));
+    d = d.min(sd_sphere([p[0] + 0.2, p[1] - 1.2, p[2] - 1.2], 0.13));
+    d = d.min(sd_sphere([p[0] - 1.35, p[1] - 0.95, p[2] + 1.8], 0.1));
+    d = d.min(sd_sphere([p[0] + 1.6, p[1] - 1.0, p[2] + 2.2], 0.09));
+    let o = moving_orb_pos(t);
+    d = d.min(sd_sphere([p[0] - o[0], p[1] - o[1], p[2] - o[2]], 0.16));
+    d
+}
+
+fn ribbon_sdf(p: [f32; 3]) -> f32 {
+    let mut d = sd_capsule(p, [-2.7, -0.85, -1.4], [-1.35, -0.05, -2.2], 0.09);
+    d = d.min(sd_capsule(
         p,
-        [-3.0, -0.9, -0.2],
-        [-2.35, 0.05, -1.25],
-        0.06,
+        [-2.7, -0.85, -1.4],
+        [-2.25, 0.25, -0.3],
+        0.065,
     ));
-    ribbon = ribbon.min(sd_capsule(p, [3.0, -0.9, 0.2], [2.3, 0.15, 1.25], 0.06));
-    ribbon = ribbon.min(sd_capsule(p, [0.0, -0.95, -2.5], [1.3, -0.25, -2.1], 0.05));
-    ground.min(body.min(ribbon.min(splat_sdf(p).min(floater_sdf(p).min(glass_sdf(p))))))
-}
-
-fn floater_sdf(p: [f32; 3]) -> f32 {
-    let mut d = sd_sphere([p[0] + 2.1, p[1] - 0.75, p[2] + 1.1], 0.18);
-    d = d.min(sd_sphere([p[0] - 2.2, p[1] - 0.55, p[2] - 0.8], 0.15));
-    d = d.min(sd_sphere([p[0] + 0.2, p[1] - 1.1, p[2] - 1.2], 0.13));
-    d = d.min(sd_sphere([p[0] - 1.3, p[1] - 0.9, p[2] + 1.8], 0.1));
+    d = d.min(sd_capsule(p, [2.8, -0.86, 1.1], [1.4, 0.3, 2.0], 0.075));
+    d = d.min(sd_capsule(p, [2.8, -0.86, 1.1], [2.5, 0.1, -0.55], 0.06));
+    d = d.min(sd_capsule(p, [-1.9, -0.96, 1.9], [1.6, -0.96, 1.9], 0.05));
+    d = d.min(sd_capsule(
+        p,
+        [-3.2, -0.9, -0.1],
+        [-2.45, 0.05, -1.35],
+        0.055,
+    ));
+    d = d.min(sd_capsule(p, [3.2, -0.9, 0.3], [2.45, 0.15, 1.35], 0.055));
+    d = d.min(sd_capsule(
+        p,
+        [0.1, -0.95, -2.6],
+        [1.45, -0.2, -2.15],
+        0.045,
+    ));
     d
 }
 
-fn build_bricks() -> Vec<[f32; 4]> {
+fn scene_sdf(p: [f32; 3], t: f32) -> f32 {
+    let ground = p[1] + 1.0;
+    let pedestal = sd_cylinder_y([p[0], p[1] + 0.82, p[2]], 0.18, 1.75);
+    let sphere = sd_sphere([p[0] + 1.05, p[1] + 0.15, p[2]], 0.75);
+    let torus = sd_torus([p[0] - 0.95, p[1] + 0.42, p[2]], 0.6, 0.18);
+    let boxp = sd_round_box(
+        [p[0] + 0.15, p[1] + 0.32, p[2] - 0.95],
+        [0.5, 0.3, 0.42],
+        0.1,
+    );
+    let body = smin(smin(sphere, torus, 0.2), boxp, 0.12);
+    let mirror = sd_sphere([p[0] + 2.95, p[1] + 0.55, p[2] - 0.15], 0.42);
+    let gate = sd_ring_xy([p[0], p[1] - 0.05, p[2] + 3.15], 1.9, 0.12);
+    let mut columns = sd_round_box(
+        [p[0] + 3.5, p[1] - 0.2, p[2] + 2.5],
+        [0.28, 1.3, 0.28],
+        0.08,
+    );
+    columns = columns.min(sd_round_box(
+        [p[0] - 3.5, p[1] - 0.2, p[2] + 2.5],
+        [0.28, 1.3, 0.28],
+        0.08,
+    ));
+    ground
+        .min(pedestal)
+        .min(body)
+        .min(ribbon_sdf(p))
+        .min(splat_sdf(p))
+        .min(floater_sdf(p, t))
+        .min(mirror)
+        .min(gate)
+        .min(columns)
+}
+
+fn build_bricks(t: f32) -> Vec<[f32; 4]> {
     let size = [
         (BOUNDS_MAX[0] - BOUNDS_MIN[0]) / GRID[0] as f32,
         (BOUNDS_MAX[1] - BOUNDS_MIN[1]) / GRID[1] as f32,
@@ -154,7 +216,7 @@ fn build_bricks() -> Vec<[f32; 4]> {
                                 lo[1] + cy as f32 * size[1],
                                 lo[2] + cz as f32 * size[2],
                             ];
-                            min_d = min_d.min(scene_sdf(p));
+                            min_d = min_d.min(scene_sdf(p, t));
                         }
                     }
                 }
@@ -163,7 +225,7 @@ fn build_bricks() -> Vec<[f32; 4]> {
                     lo[1] + size[1] * 0.5,
                     lo[2] + size[2] * 0.5,
                 ];
-                min_d = min_d.min(scene_sdf(center));
+                min_d = min_d.min(scene_sdf(center, t));
                 // SDF is 1-Lipschitz; subtracting half the brick diagonal is conservative.
                 out.push([min_d - half_diag, 0.0, 0.0, 0.0]);
             }
@@ -189,11 +251,16 @@ struct Renderer {
     width: u32,
     height: u32,
     params: wgpu::Buffer,
+    portal_params: wgpu::Buffer,
+    bricks: wgpu::Buffer,
+    colour: wgpu::Buffer,
+    portal_colour: wgpu::Buffer,
     history: wgpu::Buffer,
     taa_out: wgpu::Buffer,
     final_out: wgpu::Buffer,
     gbuffer_pipeline: wgpu::ComputePipeline,
     gbuffer_bg: wgpu::BindGroup,
+    gbuffer_portal_bg: wgpu::BindGroup,
     lpv_inject_pipeline: wgpu::ComputePipeline,
     lpv_inject_bg: wgpu::BindGroup,
     lpv_prop_pipeline: wgpu::ComputePipeline,
@@ -201,8 +268,16 @@ struct Renderer {
     lpv_ba: wgpu::BindGroup,
     shading_pipeline: wgpu::ComputePipeline,
     shading_bg: wgpu::BindGroup,
+    shading_portal_bg: wgpu::BindGroup,
     ssr_pipeline: wgpu::ComputePipeline,
     ssr_bg: wgpu::BindGroup,
+    glass_pipeline: wgpu::ComputePipeline,
+    glass_bg: wgpu::BindGroup,
+    portal_pipeline: wgpu::ComputePipeline,
+    portal_bg: wgpu::BindGroup,
+    ui_pipeline: wgpu::ComputePipeline,
+    ui_bg: wgpu::BindGroup,
+    ui_out: wgpu::Buffer,
     dof_pipeline: wgpu::ComputePipeline,
     dof_bg: wgpu::BindGroup,
     moblur_pipeline: wgpu::ComputePipeline,
@@ -284,10 +359,16 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let portal_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("portal_params"),
+            size: std::mem::size_of::<Params>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let bricks = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bricks"),
-            contents: bytemuck::cast_slice(&build_bricks()),
-            usage: wgpu::BufferUsages::STORAGE,
+            contents: bytemuck::cast_slice(&build_bricks(0.0)),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
 
         let gbuf_a = storage_buffer(&device, "gbuf_a", pixel_bytes);
@@ -297,6 +378,10 @@ impl Renderer {
         let motion = storage_buffer(&device, "motion", pixel_bytes);
         let colour = storage_buffer(&device, "colour", pixel_bytes);
         let colour_ssr = storage_buffer(&device, "colour_ssr", pixel_bytes);
+        let colour_glass = storage_buffer(&device, "colour_glass", pixel_bytes);
+        let colour_portal = storage_buffer(&device, "colour_portal", pixel_bytes);
+        let portal_colour = storage_buffer(&device, "portal_colour", pixel_bytes);
+        let ui_out = storage_buffer(&device, "ui_out", pixel_bytes);
         let dof_out = storage_buffer(&device, "dof_out", pixel_bytes);
         let moblur_out = storage_buffer(&device, "moblur_out", pixel_bytes);
         let history = storage_buffer(&device, "history", pixel_bytes);
@@ -319,6 +404,20 @@ impl Renderer {
             &gbuffer_pipeline.get_bind_group_layout(0),
             &[
                 &params, &bricks, &gbuf_a, &gbuf_b, &gbuf_c, &gbuf_d, &motion,
+            ],
+        );
+        let gbuffer_portal_bg = bind_group(
+            &device,
+            "gbuffer_portal",
+            &gbuffer_pipeline.get_bind_group_layout(0),
+            &[
+                &portal_params,
+                &bricks,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &motion,
             ],
         );
 
@@ -366,6 +465,20 @@ impl Renderer {
             &shading_pipeline.get_bind_group_layout(0),
             &[&params, &gbuf_a, &gbuf_b, &gbuf_c, &gbuf_d, &lpv_a, &colour],
         );
+        let shading_portal_bg = bind_group(
+            &device,
+            "shading_portal",
+            &shading_pipeline.get_bind_group_layout(0),
+            &[
+                &portal_params,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &lpv_a,
+                &colour,
+            ],
+        );
 
         let ssr_pipeline = compute_pipeline(&device, "ssr", program(&[COMMON, SCENE, SSR]), "main");
         let ssr_bg = bind_group(
@@ -375,12 +488,44 @@ impl Renderer {
             &[&params, &colour, &gbuf_b, &gbuf_c, &colour_ssr],
         );
 
+        let glass_pipeline =
+            compute_pipeline(&device, "glass", program(&[COMMON, SCENE, GLASS]), "main");
+        let glass_bg = bind_group(
+            &device,
+            "glass",
+            &glass_pipeline.get_bind_group_layout(0),
+            &[&params, &colour_ssr, &gbuf_c, &colour_glass],
+        );
+
+        let portal_pipeline =
+            compute_pipeline(&device, "portal", program(&[COMMON, SCENE, PORTAL]), "main");
+        let portal_bg = bind_group(
+            &device,
+            "portal",
+            &portal_pipeline.get_bind_group_layout(0),
+            &[
+                &params,
+                &colour_glass,
+                &gbuf_c,
+                &portal_colour,
+                &colour_portal,
+            ],
+        );
+
+        let ui_pipeline = compute_pipeline(&device, "ui", program(&[COMMON, UI]), "main");
+        let ui_bg = bind_group(
+            &device,
+            "ui",
+            &ui_pipeline.get_bind_group_layout(0),
+            &[&params, &final_out, &ui_out],
+        );
+
         let dof_pipeline = compute_pipeline(&device, "dof", program(&[COMMON, DOF]), "main");
         let dof_bg = bind_group(
             &device,
             "dof",
             &dof_pipeline.get_bind_group_layout(0),
-            &[&params, &colour_ssr, &gbuf_c, &dof_out],
+            &[&params, &colour_portal, &gbuf_c, &dof_out],
         );
 
         let moblur_pipeline =
@@ -451,11 +596,16 @@ impl Renderer {
             width,
             height,
             params,
+            portal_params,
+            bricks,
+            colour,
+            portal_colour,
             history,
             taa_out,
             final_out,
             gbuffer_pipeline,
             gbuffer_bg,
+            gbuffer_portal_bg,
             lpv_inject_pipeline,
             lpv_inject_bg,
             lpv_prop_pipeline,
@@ -463,8 +613,16 @@ impl Renderer {
             lpv_ba,
             shading_pipeline,
             shading_bg,
+            shading_portal_bg,
             ssr_pipeline,
             ssr_bg,
+            glass_pipeline,
+            glass_bg,
+            portal_pipeline,
+            portal_bg,
+            ui_pipeline,
+            ui_bg,
+            ui_out,
             dof_pipeline,
             dof_bg,
             moblur_pipeline,
@@ -491,18 +649,22 @@ impl Renderer {
         focus: f32,
         dof_strength: f32,
         motion_blur: f32,
+        ui: bool,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
         let mut prev_jitter = [0.0; 2];
+        let mut prev_time = 0.0f32;
 
         for frame in 0..frames {
             let t = frame as f32 * 0.10;
-            let angle = -0.72 + t * 0.20;
-            let radius = 3.95;
-            let cam = [angle.cos() * radius, 1.05, angle.sin() * radius];
-            let target = [0.0, -0.08, 0.0];
+            let angle = -0.10 + t * 0.12;
+            let radius = 4.8;
+            let cam = [angle.cos() * radius, 1.3, angle.sin() * radius];
+            let target = [0.0, -0.05, 0.0];
             let jitter = [halton(frame + 1, 2) - 0.5, halton(frame + 1, 3) - 0.5];
+            self.queue
+                .write_buffer(&self.bricks, 0, bytemuck::cast_slice(&build_bricks(t)));
             let params = Params {
                 size: [
                     self.width as f32,
@@ -512,7 +674,7 @@ impl Renderer {
                 ],
                 cam: [cam[0], cam[1], cam[2], t],
                 look: [target[0], target[1], target[2], frame as f32],
-                prev_cam: [prev_cam[0], prev_cam[1], prev_cam[2], 0.0],
+                prev_cam: [prev_cam[0], prev_cam[1], prev_cam[2], prev_time],
                 prev_target: [prev_target[0], prev_target[1], prev_target[2], 0.0],
                 sun: [0.55, 0.8, 0.35, 2.2],
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
@@ -522,19 +684,26 @@ impl Renderer {
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
 
+            let portal_params = Params {
+                size: params.size,
+                cam: [0.0, 0.15, -6.2, t],
+                look: [0.0, 0.05, 0.0, frame as f32],
+                prev_cam: [0.0, 0.15, -6.2, t],
+                prev_target: [0.0, 0.05, 0.0, 0.0],
+                sun: params.sun,
+                misc: [0.0, 0.0, exposure, bloom_strength],
+                prev_misc: [0.0, 0.0, 0.0, 0.0],
+                grid: [0.0, focus, dof_strength, motion_blur],
+            };
+            self.queue
+                .write_buffer(&self.portal_params, 0, bytemuck::bytes_of(&portal_params));
+
             let mut encoder = self
                 .device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("frame"),
                 });
 
-            self.pass(
-                &mut encoder,
-                "gbuffer",
-                &self.gbuffer_pipeline,
-                &self.gbuffer_bg,
-                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
-            );
             self.pass(
                 &mut encoder,
                 "lpv_inject",
@@ -566,6 +735,34 @@ impl Renderer {
             }
             self.pass(
                 &mut encoder,
+                "portal_gbuffer",
+                &self.gbuffer_pipeline,
+                &self.gbuffer_portal_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
+                "portal_shading",
+                &self.shading_pipeline,
+                &self.shading_portal_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            encoder.copy_buffer_to_buffer(
+                &self.colour,
+                0,
+                &self.portal_colour,
+                0,
+                self.width as u64 * self.height as u64 * 16,
+            );
+            self.pass(
+                &mut encoder,
+                "gbuffer",
+                &self.gbuffer_pipeline,
+                &self.gbuffer_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
                 "shading",
                 &self.shading_pipeline,
                 &self.shading_bg,
@@ -576,6 +773,20 @@ impl Renderer {
                 "ssr",
                 &self.ssr_pipeline,
                 &self.ssr_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
+                "glass",
+                &self.glass_pipeline,
+                &self.glass_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+            );
+            self.pass(
+                &mut encoder,
+                "portal",
+                &self.portal_pipeline,
+                &self.portal_bg,
                 (self.width.div_ceil(8), self.height.div_ceil(8), 1),
             );
             self.pass(
@@ -629,6 +840,15 @@ impl Renderer {
                     (self.width.div_ceil(8), self.height.div_ceil(8), 1),
                 );
             }
+            if ui {
+                self.pass(
+                    &mut encoder,
+                    "ui",
+                    &self.ui_pipeline,
+                    &self.ui_bg,
+                    (self.width.div_ceil(8), self.height.div_ceil(8), 1),
+                );
+            }
             encoder.copy_buffer_to_buffer(
                 &self.taa_out,
                 0,
@@ -641,6 +861,7 @@ impl Renderer {
             prev_cam = cam;
             prev_target = target;
             prev_jitter = jitter;
+            prev_time = t;
             eprintln!("rendered frame {}/{}", frame + 1, frames);
         }
     }
@@ -662,7 +883,7 @@ impl Renderer {
         pass.dispatch_workgroups(groups.0, groups.1, groups.2);
     }
 
-    fn readback(&self) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    fn readback(&self, source: &wgpu::Buffer) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         let bytes = self.width as u64 * self.height as u64 * 16;
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -675,7 +896,7 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("readback"),
             });
-        encoder.copy_buffer_to_buffer(&self.final_out, 0, &staging, 0, bytes);
+        encoder.copy_buffer_to_buffer(source, 0, &staging, 0, bytes);
         self.queue.submit(Some(encoder.finish()));
 
         let slice = staging.slice(..);
@@ -706,9 +927,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut exposure = 0.76f32;
     let mut bloom_strength = 0.42f32;
     let mut debug = 0u32;
-    let mut focus = 4.1f32;
-    let mut dof_strength = 0.25f32;
+    let mut focus = 4.7f32;
+    let mut dof_strength = 0.3f32;
     let mut motion_blur = 0.03f32;
+    let mut ui = false;
     let mut out = PathBuf::from("renders/poc.png");
 
     let mut args = std::env::args().skip(1);
@@ -723,6 +945,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--focus" => focus = args.next().ok_or("missing --focus")?.parse()?,
             "--dof" => dof_strength = args.next().ok_or("missing --dof")?.parse()?,
             "--motion-blur" => motion_blur = args.next().ok_or("missing --motion-blur")?.parse()?,
+            "--ui" => ui = true,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
         }
@@ -763,8 +986,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         focus,
         dof_strength,
         motion_blur,
+        ui,
     );
-    let rgba = renderer.readback()?;
+    let rgba = renderer.readback(if ui {
+        &renderer.ui_out
+    } else {
+        &renderer.final_out
+    })?;
 
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
@@ -808,6 +1036,22 @@ mod tests {
                 "debug",
                 super::program(&[super::COMMON, super::SCENE, super::DEBUG]),
             ),
+            (
+                "ssr",
+                super::program(&[super::COMMON, super::SCENE, super::SSR]),
+            ),
+            (
+                "glass",
+                super::program(&[super::COMMON, super::SCENE, super::GLASS]),
+            ),
+            (
+                "portal",
+                super::program(&[super::COMMON, super::SCENE, super::PORTAL]),
+            ),
+            ("dof", super::program(&[super::COMMON, super::DOF])),
+            ("moblur", super::program(&[super::COMMON, super::MOBLUR])),
+            ("bloom2", super::program(&[super::COMMON, super::BLOOM2])),
+            ("ui", super::program(&[super::COMMON, super::UI])),
         ]
     }
 

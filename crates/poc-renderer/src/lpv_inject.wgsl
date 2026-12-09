@@ -14,7 +14,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let p = BOUNDS_MIN + (vec3<f32>(gid) + vec3<f32>(0.5)) * LPV_CELL;
-    let d = scene(p);
+    let d = scene_opaque(p);
     var c = vec3<f32>(0.0);
     if (d < 0.85) {
         let m = material(p);

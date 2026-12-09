@@ -24,7 +24,7 @@ fn trace(ro: vec3<f32>, rd: vec3<f32>) -> TraceHit {
     var t = 0.02;
     for (var i = 0; i < 220; i = i + 1) {
         let p = ro + rd * t;
-        let d = scene(p);
+        let d = scene_opaque(p);
         if (d < 0.001) {
             return TraceHit(true, t);
         }
@@ -75,7 +75,7 @@ fn sky_visibility(p: vec3<f32>, n: vec3<f32>) -> f32 {
         var t0 = 0.05;
         var blocked = false;
         for (var s = 0; s < 20; s = s + 1) {
-            let d = scene(p + n * 0.01 + dirs[k] * t0);
+            let d = scene_opaque(p + n * 0.01 + dirs[k] * t0);
             if (d < 0.008) {
                 blocked = true;
                 break;
@@ -110,7 +110,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let n = scene_normal(p);
         let m = material(p);
         let vis = sky_visibility(p, n);
-        let prev_uv = project_previous(p);
+        var prev_p = p;
+        if (m.id > 12.5) {
+            prev_p = p - (moving_orb_pos(params.cam.w) - moving_orb_pos(params.prev_cam.w));
+        }
+        let prev_uv = project_previous(prev_p);
         gbuf_a[idx] = vec4<f32>(m.albedo, m.id);
         gbuf_b[idx] = vec4<f32>(n, m.rough);
         gbuf_c[idx] = vec4<f32>(p, hit.t);

@@ -41,25 +41,28 @@ pass graph is explicit and every stage can be dumped.
 
 | Pass | WGSL | Reads / writes |
 |---|---|---|
-| Brick build (CPU) | — | conservative brick distance bounds |
+| Brick build (CPU) | — | conservative brick distance bounds, updated for the animated orb |
 | G-buffer | `gbuffer.wgsl` | A=albedo+material, B=normal+roughness, C=world+depth, D=emissive+AO, motion |
 | LPV inject | `lpv_inject.wgsl` | RGB flux at surface cells |
 | LPV propagate | `lpv_propagate.wgsl` | 12 ping-pong diffusion iterations |
-| Deferred shade | `shading.wgsl` | sun, spot, fill, LPV, sky visibility, glass, fog |
-| SSR | `ssr.wgsl` | world-space reflection ray resolved against GBuffer depth |
+| Deferred shade | `shading.wgsl` | sun, spot, fill, LPV, sky visibility, fog |
+| SSR | `ssr.wgsl` | world-space reflection against GBuffer depth |
+| Glass | `glass.wgsl` | screen-space refraction/reflection of the shaded scene |
+| Portal view | `gbuffer` + `shading` with a portal camera | second scene view copied to `portal_colour` |
+| Portal composite | `portal.wgsl` | projects the gate disc and composites the second view |
 | DOF | `dof.wgsl` | depth-driven focus blur |
-| Motion blur | `moblur.wgsl` | motion-vector reconstruction blur |
+| Motion blur | `moblur.wgsl` | camera and animated-orb motion vectors |
 | TAA | `taa.wgsl` | reprojection, 3x3 clamp, 0.86 history blend |
-| Bloom | `bloom.wgsl` | near-scale thresholded blur |
-| Bloom 2 | `bloom2.wgsl` | wider second scale |
-| Post | `post.wgsl` | ACES, contrast, saturation, vignette, grain -> readback |
+| Bloom | `bloom.wgsl` + `bloom2.wgsl` | near + wide thresholded blur |
+| Post | `post.wgsl` | ACES, contrast, saturation, vignette, grain |
+| UI/alpha | `ui.wgsl` | frame, thermometer bar, status dot overlay |
 | Debug | `debug.wgsl` | G-buffer / LPV / bloom / shaded views |
 
 The G-buffer pass uses a conservative **brick distance field** for empty-space skipping:
 the CPU samples the SDF at brick corners/centre and stores
 `min_distance - half_diagonal`; the GPU advances by
-`max(scene_distance, brick_bound)` while outside surface bricks. This is a simplified
-stand-in for Bricker2's brick tree, not a binary-compatible replica.
+`max(scene_distance, brick_bound)` while outside surface bricks. The animated orb is
+included in the per-frame brick rebuild and in the motion-vector calculation.
 
 ### Stage mapping and feature status
 
@@ -67,7 +70,7 @@ stand-in for Bricker2's brick tree, not a binary-compatible replica.
 |---|---|---|
 | Bricker2 / chunk voxels | CPU brick bounds + GPU SDF trace | approximate |
 | Hull voxel cube raster | GBuffer ray trace; no cube emit/scan | simplified |
-| Brushstroke / ModelBrushstroke | SDF capsules/ribbons | approximate |
+| Brushstroke / ModelBrushstroke | SDF capsule ribbons | approximate |
 | Shading GBuffer A-D | 4 storage buffers + motion | implemented |
 | SolidOcclusion / ConeTrace | 5-direction SDF sky visibility | approximate |
 | LPV | 32x16x32 RGB flux, 12 steps, trilinear | implemented |
@@ -76,33 +79,34 @@ stand-in for Bricker2's brick tree, not a binary-compatible replica.
 | OrthoShadow | fill directional light + SDF shadow | implemented (analytic) |
 | Reflect / SSR | world-space SSR against GBuffer depth | implemented |
 | FocusBlur | depth-based DOF pass | implemented |
-| Moblur | motion-vector blur pass | implemented (camera motion) |
-| Glass | SDF glass material, Fresnel/sky refraction | approximate |
+| Moblur | camera + animated-orb motion vectors | implemented |
+| Glass | screen-space refraction/reflection | implemented (screen-space) |
+| Portal | second camera view + disc composite | implemented |
+| UI / Alpha | procedural frame/thermometer overlay | implemented (approximate) |
 | Grade / bloom / post | ACES, two-scale bloom, saturation, grain, vignette | implemented |
 | TAA | motion reprojection + neighbourhood clamp | implemented |
-| Transition / Portal | not implemented | missing |
-| UI / Alpha / Screen / Panorama | not implemented | out of scope |
+| Transition | not implemented | missing |
 | Photo mode | post/readback only | partial |
-| VR / multi-slice | not implemented | out of scope |
+| VR / multi-slice | not implemented | missing |
+| Panorama / Screen layer | not implemented | missing |
 
-We can reasonably assert a **feature-level match for the core opaque Dreams renderer**
-(voxel/CSG geometry, deferred multi-target shading, LPV, cone visibility, sun/spot/fill
-shadows, SSR, grade, DOF, motion blur, glass, TAA, bloom and post). This is not binary,
-asset, or pixel-format fidelity: the scene is synthetic and exact GBuffer/Hull encodings
-remain unknown.
+We can reasonably assert a **feature-level match for the core Dreams renderer plus portal
+and UI layers**. This is not binary, asset, or pixel-format fidelity: the scene is
+synthetic and exact GBuffer/Hull encodings remain unknown.
 
 ## 3. Scene
 
-The test scene is an SDF/CSG composition: ground, organic sphere, grounded torus, rounded
-box, capsule brushstroke ribbons, emissive splats, floating orbs and a glass sphere. It is
-intentionally Dreams-like rather than an asset from the game. Scene SDFs exist in Rust
-(for brick construction) and WGSL (for tracing/material lookup).
+The complex gallery scene exercises the full PoC: a patterned ground, central SDF/CSG
+sculpture on a pedestal, brushstroke ribbons, emissive splats, floating orbs, an animated
+orb, a screen-space refracting glass sphere, a mirror sphere, a portal gate ring, and
+background columns. Scene SDFs exist in Rust (brick builds) and WGSL (tracing/material
+lookup).
 
 ## 4. Running
 
 ```bash
 ./scripts/render.sh --width 1280 --height 720 --frames 16
-./scripts/render.sh --width 960 --height 540 --frames 12
+./scripts/render.sh --ui --width 1280 --height 720 --frames 16
 ./scripts/render.sh --debug 5 --width 480 --height 270
 cargo test -p dreams-poc-renderer
 ```
@@ -115,22 +119,26 @@ Options:
 | `--height` | 720 | output height |
 | `--frames` | 12 | TAA history frames; camera drifts slightly |
 | `--exposure` | 0.76 | pre-tonemap exposure |
-| `--bloom` | 0.42 | bloom contribution (two scales) |
-| `--focus` | 4.1 | focus distance for DOF |
-| `--dof` | 0.25 | DOF strength |
+| `--bloom` | 0.42 | bloom contribution |
+| `--focus` | 4.7 | focus distance for DOF |
+| `--dof` | 0.3 | DOF strength |
 | `--motion-blur` | 0.03 | motion-blur strength |
+| `--ui` | off | enable the alpha/UI overlay |
 | `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
 ## 5. Verification
 
-![PoC render](renders/2026-12-09_0434_full-pipeline.png)
+![PoC render](renders/2026-12-09_0454_all-features.png)
 
-![Pipeline debug montage](renders/2026-12-09_0435_pipeline-debug-montage.png)
+![UI overlay](renders/2026-12-09_0454_all-features-ui.png)
 
-- Final render: `renders/2026-12-09_0434_full-pipeline.png`, 1280x720, 16 TAA frames,
+![Pipeline debug montage](renders/2026-12-09_0455_pipeline-debug-montage.png)
+
+- Final render: `renders/2026-12-09_0454_all-features.png`, 1280x720, 16 TAA frames,
   NVIDIA RTX 2070 Vulkan, ~10 s.
-- Updated montage: `renders/2026-12-09_0435_pipeline-debug-montage.png`.
+- UI variant: `renders/2026-12-09_0454_all-features-ui.png`.
+- Updated montage: `renders/2026-12-09_0455_pipeline-debug-montage.png`.
 - Debug views confirmed: albedo/material, normal/roughness, depth, sky visibility,
   LPV RGB, bloom, post-SSR shading and final composite.
 - `cargo test -p dreams-poc-renderer` parses every WGSL module with `naga`.
@@ -142,11 +150,11 @@ Options:
 - Brick encoding, atlas layout, Hull key/cube format and the cube raster path are not
   replicated.
 - LPV grid resolution, injection/occlusion rules and propagation count are approximate.
-- SSR is a world-space depth-ray approximation, not the game's Reflect/SSR pass.
-- Glass refracts sky/LPV but not the opaque scene behind it.
-- Motion blur currently reflects camera motion; object velocity is not simulated.
+- Glass is screen-space refractive; it does not trace the true back surface.
+- Portal uses a second camera and a disc mask, not the game's portal/transition graph.
+- Motion blur reflects camera and one animated object; full object velocity is not modeled.
 - Bloom is two-scale, not the ten-level Dreams pyramid.
-- No portal/transition, UI/alpha layers, photo-mode capture pipeline, or VR/multi-slice.
+- Transition, photo capture, panorama/screen layers and VR/multi-slice remain missing.
 - Lighting is analytic SDF shadowing, not the game's shadow data layouts.
 
 ## 7. Log
@@ -155,5 +163,6 @@ Options:
 - 2026-12-08: Ghidra map; pipeline anchors and two-pass scene sequence documented.
 - 2026-12-08: multi-pass deferred PoC: brick bounds, G-buffer A-D, LPV, shadows, TAA,
   bloom, post, debug views.
-- 2026-12-08: added SSR, DOF, motion blur, spot/fill analytic shadows, glass material,
-  two-scale bloom; archived outputs under `renders/` with UTC names.
+- 2026-12-08: SSR, DOF, motion blur, spot/fill shadows, glass, two-scale bloom.
+- 2026-12-09: complex gallery scene, screen-space glass refraction, portal camera/composite,
+  animated orb with per-frame bricks, UI/alpha overlay.

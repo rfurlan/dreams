@@ -37,7 +37,7 @@ fn soft_shadow_fast(ro: vec3<f32>, rd: vec3<f32>) -> f32 {
     var res = 1.0;
     var t = 0.04;
     for (var i = 0; i < 24; i = i + 1) {
-        let h = scene(ro + rd * t);
+        let h = scene_opaque(ro + rd * t);
         res = min(res, 9.0 * h / t);
         t += clamp(h, 0.015, 0.32);
         if (res < 0.01 || t > 7.0) {
@@ -51,7 +51,7 @@ fn soft_shadow(ro: vec3<f32>, rd: vec3<f32>) -> f32 {
     var res = 1.0;
     var t = 0.04;
     for (var i = 0; i < 48; i = i + 1) {
-        let h = scene(ro + rd * t);
+        let h = scene_opaque(ro + rd * t);
         res = min(res, 10.0 * h / t);
         t += clamp(h, 0.012, 0.3);
         if (res < 0.01 || t > 9.0) {
@@ -96,19 +96,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let emis = d.rgb;
     let sky_vis = d.a;
     let view = normalize(params.cam.xyz - p);
-    if (a.a > 6.5) {
-        let fres = pow(1.0 - max(dot(n, view), 0.0), 3.0);
-        let refr = sky_color(refract(-view, n, 0.72), sun_dir);
-        let env = sky_color(reflect(-view, n), sun_dir);
-        let hv = normalize(sun_dir + view);
-        let glint = pow(max(dot(n, hv), 0.0), 96.0) * 1.4;
-        let transmission = mix(refr, vec3<f32>(0.45, 0.8, 0.95), 0.55);
-        let glass = transmission * 0.7 + env * fres * 1.2
-            + vec3<f32>(0.03, 0.09, 0.12)
-            + sun_col * glint;
-        colour_out[idx] = vec4<f32>(glass + lpv_sample(p) * 0.18, 1.0);
-        return;
-    }
     let ndl = max(dot(n, sun_dir), 0.0);
     let shadow = soft_shadow(p + n * 0.012, sun_dir);
     let direct = albedo * sun_col * ndl * shadow;
