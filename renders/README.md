@@ -31,6 +31,9 @@ YYYY-MM-DD_HHMM_<slug>.png
 | `2026-12-09_1538_fleck-fixed-ui.png` | 2026-12-09 15:38 | 1280x720, 16 frames | Resolved Fleck visibility (row stride fixed) |
 | `2026-12-09_1538_fleck-fixed-layer.png` | 2026-12-09 15:38 | 1280x720, 16 frames | Correctly indexed isolated Fleck layer |
 | `2026-12-09_1603_fleck-zvalid-ui.png` | 2026-12-09 16:03 | 1280x720, 16 frames | Fleck aux distance / Z-validity gate (AlphaFromZ proxy) |
+| `2026-12-09_1609_coverage-ui.png` | 2026-12-09 16:09 | 1280x720, 16 frames | Fleck overdraw coverage resolve + Z-validity + UI |
+| `2026-12-09_1609_prelit-ui.png` | 2026-12-09 16:09 | 1280x720, 16 frames | Experimental BrushstrokePreLitMesh-style Fleck overlay |
+| `2026-12-09_1609_coverage-debug.png` | 2026-12-09 16:09 | 1280x720, 16 frames | `--debug 10` accumulated Fleck coverage/overdraw |
 | `2026-12-09_0517_voxel-layer.png` | 2026-12-09 05:17 | 1280x720, 16 frames | Hull-equivalent object-order voxel cube layer (`--debug 9`) |
 | `2026-12-09_1538_fleck-fixed-layer.png` | 2026-12-09 15:38 | 1280x720, 16 frames | Fleck layer after fixing the padded-row stride (`--debug 8`) |
 | `2026-12-09_1538_fleck-fixed-ui.png` | 2026-12-09 15:38 | 1280x720, 16 frames | Resolved final with visible Fleck detail and UI |

@@ -10,6 +10,7 @@ struct Params {
     grid: vec4<f32>,       // spare
     fx: vec4<f32>,         // transition amount, UI state, spare, spare
     fleck: vec4<f32>,      // FleckMix, size boost, projected-size floor, valid bitfield
+    fleck2: vec4<f32>,     // prelit flag, coverage stride, aux stride, spare
 };
 
 @group(0) @binding(0) var<uniform> params: Params;

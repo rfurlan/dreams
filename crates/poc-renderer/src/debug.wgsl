@@ -48,6 +48,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
  final_out[idx] = vec4<f32>(f.rgb * (0.35 + 0.65 * f.a) + vec3<f32>(f.a * 0.15), 1.0);
  return;
  }
+ if (mode == 10u) {
+ let a = bloom[idx];
+ final_out[idx] = vec4<f32>(vec3<f32>(clamp(a.y, 0.0, 1.0)), 1.0);
+ return;
+ }
+ if (mode == 11u) {
+ let f = bloom[gid.y * u32(params.fx.y) + gid.x];
+ final_out[idx] = vec4<f32>(f.rgb * (0.4 + 0.6 * f.a), 1.0);
+ return;
+ }
     var c = vec3<f32>(0.0);
     switch mode {
         case 1u: { c = gbuf_a[idx].rgb; }

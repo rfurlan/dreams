@@ -28,6 +28,7 @@ const UI: &str = include_str!("ui.wgsl");
 const TRANSITION: &str = include_str!("transition.wgsl");
 const FLECK: &str = include_str!("fleck.wgsl");
 const VOXEL: &str = include_str!("voxel.wgsl");
+const FLECK_RESOLVE: &str = include_str!("fleck_resolve.wgsl");
 const DOF: &str = include_str!("dof.wgsl");
 const MOBLUR: &str = include_str!("moblur.wgsl");
 const BLOOM2: &str = include_str!("bloom2.wgsl");
@@ -79,6 +80,7 @@ struct Params {
     grid: [f32; 4],
     fx: [f32; 4],
     fleck: [f32; 4],
+    fleck2: [f32; 4],
 }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
@@ -528,10 +530,17 @@ struct Renderer {
     fleck_color_view: wgpu::TextureView,
     fleck_aux: wgpu::Texture,
     fleck_aux_view: wgpu::TextureView,
+    fleck_coverage: wgpu::Texture,
+    fleck_coverage_view: wgpu::TextureView,
     fleck_depth_view: wgpu::TextureView,
     fleck_pixels: wgpu::Buffer,
     fleck_aux_pixels: wgpu::Buffer,
+    fleck_coverage_pixels: wgpu::Buffer,
     fleck_row_bytes: u32,
+    fleck_aux_row_bytes: u32,
+    fleck_coverage_row_bytes: u32,
+    fleck_resolve_pipeline: wgpu::ComputePipeline,
+    fleck_resolve_bg: wgpu::BindGroup,
     ui_pipeline: wgpu::ComputePipeline,
     ui_bg: wgpu::BindGroup,
     ui_out: wgpu::Buffer,
@@ -552,6 +561,7 @@ struct Renderer {
     debug_pipeline: wgpu::ComputePipeline,
     debug_bg: wgpu::BindGroup,
     debug_fleck_bg: wgpu::BindGroup,
+    debug_aux_bg: wgpu::BindGroup,
 }
 
 fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
@@ -658,8 +668,24 @@ fn fleck_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
                     write_mask: wgpu::ColorWrites::ALL,
                 }),
                 Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba32Float,
+                    format: wgpu::TextureFormat::R32Float,
                     blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
                     write_mask: wgpu::ColorWrites::ALL,
                 }),
             ],
@@ -760,8 +786,24 @@ fn voxel_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
                     write_mask: wgpu::ColorWrites::ALL,
                 }),
                 Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba32Float,
+                    format: wgpu::TextureFormat::R32Float,
                     blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
                     write_mask: wgpu::ColorWrites::ALL,
                 }),
             ],
@@ -841,12 +883,28 @@ impl Renderer {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba32Float,
+            format: wgpu::TextureFormat::R32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
         });
         let fleck_aux_view = fleck_aux.create_view(&Default::default());
+        let fleck_coverage = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fleck_coverage"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let fleck_coverage_view = fleck_coverage.create_view(&Default::default());
         let fleck_depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fleck_depth"),
             size: wgpu::Extent3d {
@@ -916,11 +974,19 @@ impl Renderer {
             "fleck_pixels",
             fleck_row_bytes as u64 * height as u64,
         );
+        let fleck_aux_row_bytes = ((width as u64 * 4 + 255) / 256 * 256) as u32;
         let fleck_aux_pixels = storage_buffer(
             &device,
             "fleck_aux_pixels",
-            fleck_row_bytes as u64 * height as u64,
+            fleck_aux_row_bytes as u64 * height as u64,
         );
+        let fleck_coverage_row_bytes = ((width as u64 * 8 + 255) / 256 * 256) as u32;
+        let fleck_coverage_pixels = storage_buffer(
+            &device,
+            "fleck_coverage_pixels",
+            fleck_coverage_row_bytes as u64 * height as u64,
+        );
+        let fleck_aux2 = storage_buffer(&device, "fleck_aux2", pixel_bytes);
         let fleck_pipeline = fleck_render_pipeline(&device);
         let voxel_pipeline = voxel_render_pipeline(&device);
 
@@ -942,6 +1008,23 @@ impl Renderer {
             "voxel",
             &voxel_pipeline.get_bind_group_layout(0),
             &[&params],
+        );
+        let fleck_resolve_pipeline = compute_pipeline(
+            &device,
+            "fleck_resolve",
+            program(&[COMMON, FLECK_RESOLVE]),
+            "main",
+        );
+        let fleck_resolve_bg = bind_group(
+            &device,
+            "fleck_resolve",
+            &fleck_resolve_pipeline.get_bind_group_layout(0),
+            &[
+                &params,
+                &fleck_aux_pixels,
+                &fleck_coverage_pixels,
+                &fleck_aux2,
+            ],
         );
         let portal_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("portal_params"),
@@ -1070,7 +1153,7 @@ impl Renderer {
                 &gbuf_d,
                 &lpv_a,
                 &fleck_pixels,
-                &fleck_aux_pixels,
+                &fleck_aux2,
                 &colour,
             ],
         );
@@ -1086,7 +1169,7 @@ impl Renderer {
                 &gbuf_d,
                 &lpv_a,
                 &fleck_pixels,
-                &fleck_aux_pixels,
+                &fleck_aux2,
                 &colour,
             ],
         );
@@ -1237,6 +1320,22 @@ impl Renderer {
                 &final_out,
             ],
         );
+        let debug_aux_bg = bind_group(
+            &device,
+            "debug_aux",
+            &debug_pipeline.get_bind_group_layout(0),
+            &[
+                &params,
+                &gbuf_a,
+                &gbuf_b,
+                &gbuf_c,
+                &gbuf_d,
+                &lpv_a,
+                &colour_ssr,
+                &fleck_aux2,
+                &final_out,
+            ],
+        );
 
         Self {
             device,
@@ -1283,10 +1382,17 @@ impl Renderer {
             fleck_color_view,
             fleck_aux,
             fleck_aux_view,
+            fleck_coverage,
+            fleck_coverage_view,
             fleck_depth_view,
             fleck_pixels,
             fleck_aux_pixels,
+            fleck_coverage_pixels,
             fleck_row_bytes,
+            fleck_aux_row_bytes,
+            fleck_coverage_row_bytes,
+            fleck_resolve_pipeline,
+            fleck_resolve_bg,
             ui_pipeline,
             ui_bg,
             ui_out,
@@ -1307,6 +1413,7 @@ impl Renderer {
             debug_pipeline,
             debug_bg,
             debug_fleck_bg,
+            debug_aux_bg,
         }
     }
 
@@ -1326,6 +1433,7 @@ impl Renderer {
         fleck_mix: f32,
         fleck_size: f32,
         fleck_proj: f32,
+        fleck_prelit: f32,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
@@ -1363,6 +1471,12 @@ impl Renderer {
                 grid: [debug as f32, focus, dof_strength, motion_blur],
                 fx: [transition, self.fleck_row_bytes as f32 / 16.0, stereo, 0.0],
                 fleck: [fleck_mix, fleck_size, fleck_proj, 1.0],
+                fleck2: [
+                    fleck_prelit,
+                    self.fleck_coverage_row_bytes as f32 / 4.0,
+                    self.fleck_aux_row_bytes as f32 / 4.0,
+                    0.0,
+                ],
             };
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -1379,6 +1493,7 @@ impl Renderer {
                 grid: [0.0, focus, dof_strength, motion_blur],
                 fx: [0.0, 0.0, stereo, 0.0],
                 fleck: [0.0, 1.0, 0.0, 0.0],
+                fleck2: [0.0, 0.0, 0.0, 0.0],
             };
             self.queue
                 .write_buffer(&self.portal_params, 0, bytemuck::bytes_of(&portal_params));
@@ -1461,6 +1576,15 @@ impl Renderer {
                                 store: wgpu::StoreOp::Store,
                             },
                         }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &self.fleck_coverage_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
                     ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.fleck_depth_view,
@@ -1518,7 +1642,7 @@ impl Renderer {
                     buffer: &self.fleck_aux_pixels,
                     layout: wgpu::TexelCopyBufferLayout {
                         offset: 0,
-                        bytes_per_row: Some(self.fleck_row_bytes),
+                        bytes_per_row: Some(self.fleck_aux_row_bytes),
                         rows_per_image: Some(self.height),
                     },
                 },
@@ -1527,6 +1651,34 @@ impl Renderer {
                     height: self.height,
                     depth_or_array_layers: 1,
                 },
+            );
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.fleck_coverage,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &self.fleck_coverage_pixels,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.fleck_coverage_row_bytes),
+                        rows_per_image: Some(self.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            self.pass(
+                &mut encoder,
+                "fleck_resolve",
+                &self.fleck_resolve_pipeline,
+                &self.fleck_resolve_bg,
+                (self.width.div_ceil(8), self.height.div_ceil(8), 1),
             );
             self.pass(
                 &mut encoder,
@@ -1617,8 +1769,10 @@ impl Renderer {
                     &mut encoder,
                     "debug",
                     &self.debug_pipeline,
-                    if debug == 8 || debug == 9 {
+                    if debug == 8 || debug == 9 || debug == 11 {
                         &self.debug_fleck_bg
+                    } else if debug == 10 {
+                        &self.debug_aux_bg
                     } else {
                         &self.debug_bg
                     },
@@ -1728,6 +1882,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut fleck_mix = 1.0f32;
     let mut fleck_size = 1.5f32;
     let mut fleck_proj = 2.0f32;
+    let mut fleck_prelit = 0.0f32;
     let mut stereo = 0.0f32;
     let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
@@ -1751,6 +1906,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--fleck-size" => fleck_size = args.next().ok_or("missing --fleck-size")?.parse()?,
             "--fleck-proj" => fleck_proj = args.next().ok_or("missing --fleck-proj")?.parse()?,
             "--stereo" => stereo = 0.25,
+            "--fleck-prelit" => fleck_prelit = 1.0,
             "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
@@ -1805,6 +1961,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fleck_mix,
         fleck_size,
         fleck_proj,
+        fleck_prelit,
     );
     let rgba = renderer.readback(if ui {
         &renderer.ui_out
@@ -1868,6 +2025,10 @@ mod tests {
             ),
             ("dof", super::program(&[super::COMMON, super::DOF])),
             ("moblur", super::program(&[super::COMMON, super::MOBLUR])),
+            (
+                "fleck_resolve",
+                super::program(&[super::COMMON, super::FLECK_RESOLVE]),
+            ),
             ("bloom2", super::program(&[super::COMMON, super::BLOOM2])),
             ("bloom3", super::program(&[super::COMMON, super::BLOOM3])),
             ("ui", super::program(&[super::COMMON, super::UI])),

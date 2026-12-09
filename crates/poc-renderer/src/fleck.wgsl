@@ -20,6 +20,7 @@ struct FleckOut {
 struct FleckFragOut {
     @location(0) colour: vec4<f32>,
     @location(1) aux: vec4<f32>,
+    @location(2) coverage: vec4<f32>,
 };
 
 fn hash12(p: vec2<f32>) -> f32 {
@@ -82,5 +83,6 @@ fn fs(in: FleckOut) -> FleckFragOut {
     var out: FleckFragOut;
  out.colour = vec4<f32>(in.color, 1.0);
  out.aux = vec4<f32>(in.distance, 1.0, 0.0, 0.0);
+ out.coverage = vec4<f32>(alpha, 0.0, 0.0, 0.0);
  return out;
 }

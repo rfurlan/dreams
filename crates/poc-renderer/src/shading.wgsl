@@ -85,14 +85,18 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p = c.xyz;
     let n = normalize(b.xyz);
     var albedo = a.rgb;
+    var fleck_col = vec3<f32>(0.0);
+    var fleck_valid = 0.0;
     let fleck_row = u32(params.fx.y);
     if (fleck_row > 0u) {
         let f = fleck_pixels[gid.y * fleck_row + gid.x];
         let aux = fleck_aux[gid.y * fleck_row + gid.x];
         let z_valid = select(1.0 - smoothstep(0.05, 0.65, abs(aux.x - c.w)), 1.0, aux.x <= 0.0);
-        let valid = f.a * z_valid;
-        if (valid > 0.05) {
-            albedo = mix(albedo, f.rgb, clamp(valid * params.fleck.x, 0.0, 1.0));
+        let coverage = clamp(aux.y, 0.0, 1.0);
+        fleck_col = f.rgb;
+        fleck_valid = f.a * z_valid * (0.55 + 0.45 * coverage);
+        if (fleck_valid > 0.05) {
+            albedo = mix(albedo, f.rgb, clamp(fleck_valid * params.fleck.x, 0.0, 1.0));
         }
     }
     let rough = b.w;
@@ -153,6 +157,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rim_col = vec3<f32>(0.15, 0.35, 0.55) * rim * (0.25 + 0.45 * sky_vis);
     var col = direct + ambient + indirect + local + spot + fill
         + emis * 1.8 + sun_col * spec + reflection + rim_col;
+
+    // BrushstrokePreLitMesh approximation: overlay the prelit Fleck color after lighting.
+    if (params.fleck2.x > 0.5 && fleck_valid > 0.05) {
+        let prelit = fleck_col * (0.4 + 0.6 * sky_vis);
+        col = mix(col, prelit, clamp(fleck_valid * params.fleck.x, 0.0, 1.0) * 0.7);
+    }
 
     // Depth fog plus a warm/cool atmosphere tint.
     let depth = c.w;

@@ -54,7 +54,7 @@ Confirmed anchors (see `docs/pipeline-map.md`):
 
 PoC mapping: `--fleck-mix` = FleckMix; `--fleck-proj/--fleck-size` correspond to
 ProjSize/SizeBoost; the Fleck auxiliary distance target now provides a Z-valid bitfield
-for FleckMix (an AlphaFromZ-style gate). Overdraw and prelit-color behavior remain next.
+for FleckMix (an AlphaFromZ-style gate). Accumulated overdraw coverage and a prelit overlay are now implemented; exact blend order and semantics remain open.
 
 
 ## 2. PoC architecture
@@ -65,7 +65,8 @@ pass graph is explicit and every stage can be dumped.
 | Pass | WGSL | Reads / writes |
 |---|---|---|
 | Brick build (CPU) | — | conservative brick distance bounds, updated for the animated orb |
-| Fleck splats | `fleck.wgsl` | 29.8k brick-ordered surface samples -> instanced textured brush quads, stochastic discard, alpha coverage |
+| Fleck splats | `fleck.wgsl` | 29.8k brick-ordered surface samples -> instanced textured brush quads; color, Z-distance and overdraw-coverage targets |
+| Fleck resolve | `fleck_resolve.wgsl` | folds accumulated brush coverage into the Fleck auxiliary buffer |
 | Voxel cubes | `voxel.wgsl` | object-order 36-vertex cubes for the Hull-equivalent layer (`--voxels`, `--debug 9`) |
 | G-buffer | `gbuffer.wgsl` | A=albedo+material, B=normal+roughness, C=world+depth, D=emissive+AO, motion |
 | LPV inject | `lpv_inject.wgsl` | RGB flux at surface cells |
@@ -96,7 +97,7 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 |---|---|---|
 | Bricker2 / chunk voxels | CPU brick bounds + GPU SDF trace | approximate |
 | Hull voxel cube raster | object-order cube layer from surface samples; no brick key/scan | approximate |
-| Fleck surface renderer | brick-ordered SDF surface points -> camera-facing textured brush quads -> stochastic coverage + TAA | approximate (Morton/Hilbert proxy) |
+| Fleck surface renderer | brick-ordered SDF surface points -> textured brush quads -> alpha-from-Z validity + overdraw coverage + TAA | approximate (Morton/Hilbert proxy) |
 | Brushstroke / ModelBrushstroke | SDF capsule ribbons | approximate |
 | Shading GBuffer A-D | 4 storage buffers + motion | implemented |
 | SolidOcclusion / ConeTrace | 5-direction SDF sky visibility | approximate |
@@ -175,13 +176,14 @@ Options:
 | `--motion-blur` | 0.03 | motion-blur strength |
 | `--ui` | off | enable the alpha/UI overlay |
 | `--fleck-mix` | 1.0 | `FleckMix` albedo blend |
+| `--fleck-prelit` | off | experimental `BrushstrokePreLitMesh` overlay |
 | `--fleck-size` | 1.5 | `BrushstrokeSizeBoost`-style world-size multiplier |
 | `--fleck-proj` | 2.0 | `BrushstrokeProjSize` minimum projected size |
 | `--photo` | off | clean still: no UI/transition/motion blur, reduced DOF |
 | `--transition` | 0.0 | diagonal wipe amount against the previous frame |
 | `--stereo` | off | split-screen parallax proxy (eye offset 0.25) |
 | `--voxels` | off | use the Hull-equivalent voxel cube layer instead of Fleck quads |
-| `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck coverage, `9` isolated voxel cube layer |
+| `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck color, `9` isolated voxel cube layer, `10` accumulated Fleck coverage/overdraw, `11` prelit Fleck color |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
 ## 5. Verification
@@ -198,6 +200,9 @@ Options:
   frames, NVIDIA RTX 2070 Vulkan.
 - Corrected isolated layer: `renders/2026-12-09_1538_fleck-fixed-layer.png`.
 - Z-valid Fleck final: `renders/2026-12-09_1603_fleck-zvalid-ui.png`.
+- Overdraw-coverage final: `renders/2026-12-09_1609_coverage-ui.png`.
+- Prelit variant: `renders/2026-12-09_1609_prelit-ui.png`.
+- Coverage debug view: `renders/2026-12-09_1609_coverage-debug.png`.
 - Photo preset: `renders/2026-12-09_0512_fleck-photo.png`.
 - Hull-equivalent voxel cube layer: `renders/2026-12-09_0517_voxel-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
@@ -215,8 +220,9 @@ Options:
 
 - Flecks are sampled on a regular SDF grid, then sorted by brick + Morton order; this is
   not the game's SVO/Hilbert surface sampler.
-- The new Z-validity gate approximates `BrushstrokeMeshAlphaFromZ`/`FleckMixValidBitfield`;
-  `BrushstrokeMeshOverdraw` and `BrushstrokePreLitMesh` are not implemented yet.
+- The Z-validity gate, overdraw-coverage resolve and prelit overlay approximate
+  `BrushstrokeMeshAlphaFromZ`, `BrushstrokeMeshOverdraw` and `BrushstrokePreLitMesh`;
+  exact blend order, overdraw semantics and the true prelit buffer are still unknown.
 - The brush atlas is procedural (4x4 patterns), not the artist-authored fleck atlas;
   alpha coverage uses stochastic discard, not MSAA alpha-to-coverage.
 - Structural geometry is still SDF-raymarched; the shipped cube/brick object-order path
@@ -252,4 +258,4 @@ Options:
   an optional object-order voxel cube layer. Fixed the Fleck row-stride indexing bug;
   the resolved image now shows the brush layer. Added a Z-distance auxiliary target and
   FleckMix valid gate from the `BrushstrokeMeshAlphaFromZ`/`FleckMixValidBitfield` path;
-  overdraw and prelit remain next.
+  added coverage/overdraw accumulation and prelit overlay; debug modes 10/11.

@@ -183,7 +183,7 @@ under `data/dev_levels` are development levels, not renderer code.
 - SSR, depth-based DOF, motion blur, screen-space glass refraction;
 - portal camera/composite and UI/alpha overlay;
 - TAA history, two-scale bloom, ACES/contrast/saturation/vignette/grain;
-- PNG readback (`renders/2026-12-09_1603_fleck-zvalid-ui.png`) and debug views (`--debug 1..8`).
+- PNG readback (`renders/2026-12-09_1609_coverage-ui.png`) and debug views (`--debug 1..8`).
 
 It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
 [`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.
@@ -245,8 +245,10 @@ Ghidra shows `FUN_012ea5d0` as the main brushstroke pass and `FUN_0132c620` as t
 prelit/portal path. The ordered calls establish `BrushstrokeMesh` -> optional
 `BrushstrokeMeshAlphaFromZ` -> `BrushstrokeMeshOverdraw` -> `BrushstrokeCopyStats`,
 with `BrushstrokePreLitMesh` on the prelit path. The PoC now maps FleckMix/ProjSize/
-SizeBoost and adds a Fleck auxiliary distance target for a Z-valid bitfield; overdraw
-and prelit color remain.
+SizeBoost, adds a Fleck auxiliary distance target for a Z-valid bitfield, accumulates
+brush alpha into an overdraw-coverage target, resolves it into the Fleck aux buffer, and
+has an experimental prelit overlay (`--fleck-prelit`). Debug modes 10/11 expose coverage
+and prelit color; exact blend order and overdraw semantics remain open.
 
 ## 8. Next experiments
 
