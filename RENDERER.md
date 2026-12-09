@@ -80,7 +80,7 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | Bricker2/Hull | implemented CPU reference | recovered stage names, conservative bounds, 16x8x16 default |
 | Fleck renderer | implemented WGPU | dense surface sampling, camera-facing billboards, depth test, cropped brush UVs, temporal accumulation; POC comparison uses procedural brush fallback until HSMB UV semantics are decoded |
 | Glass/SSR | implemented partial | screen-space refraction glass and screen-space mirror ray march |
-| Frame graph | implemented partial | 192³ trilinear SDF raymarch -> GBuffer A-D -> sky/sun-shadow deferred -> emissive portal/neon -> SSR/glass -> Fleck -> 16-frame accumulation -> bloom -> post; LPV/motion remain open |
+| Frame graph | implemented partial | 192³ trilinear SDF raymarch -> GBuffer A-D -> sky/sun-shadow deferred -> emissive portal/neon -> SSR/glass -> Fleck -> motion blur -> focus blur -> bloom -> post; LPV remains open |
 | Golden tests | implemented | 512x288 Fleck golden MAE <= 2 |
 
 ## Verification

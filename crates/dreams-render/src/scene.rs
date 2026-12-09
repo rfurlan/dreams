@@ -24,8 +24,34 @@ pub struct Camera {
 }
 
 #[derive(Clone, Debug)]
+pub struct CameraPath {
+    pub radius: f32,
+    pub height: f32,
+    pub target: [f32; 3],
+    pub start_angle: f32,
+    pub angular_speed: f32,
+    pub frame_step: f32,
+}
+
+impl CameraPath {
+    pub fn camera_at(&self, base: &Camera, frame: u32) -> Camera {
+        let angle = self.start_angle + frame as f32 * self.frame_step * self.angular_speed;
+        Camera {
+            position: [
+                angle.cos() * self.radius,
+                self.height,
+                angle.sin() * self.radius,
+            ],
+            target: self.target,
+            fov_y: base.fov_y,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Scene {
     pub camera: Camera,
+    pub camera_path: Option<CameraPath>,
     pub edit_list: EditList,
     pub brush: Option<BrushPaths>,
 }
@@ -49,6 +75,7 @@ pub struct AtlasData {
 #[derive(Clone, Debug)]
 pub struct LoadedScene {
     pub camera: Camera,
+    pub camera_path: Option<CameraPath>,
     pub edit_list: EditList,
     pub tree: BrickTree,
     pub cubes: Vec<Cube>,
@@ -82,6 +109,26 @@ impl Scene {
         if edit_list.is_empty() {
             bail!("sdf.ops must contain at least one edit");
         }
+        let camera_path = file.camera.path.map(|path| CameraPath {
+            radius: path.radius,
+            height: path.height,
+            target: path.target,
+            start_angle: path.start_angle,
+            angular_speed: path.angular_speed,
+            frame_step: path.frame_step,
+        });
+        if let Some(path) = &camera_path {
+            if !path.radius.is_finite()
+                || !path.height.is_finite()
+                || !path.start_angle.is_finite()
+                || !path.angular_speed.is_finite()
+                || !path.frame_step.is_finite()
+                || path.radius <= 0.0
+                || !path.target.iter().all(|v| v.is_finite())
+            {
+                bail!("camera.path must contain finite, positive orbit values");
+            }
+        }
         let brush = file.brush.map(|brush| BrushPaths {
             atlas: PathBuf::from(brush.atlas),
             meshes: PathBuf::from(brush.meshes),
@@ -89,6 +136,7 @@ impl Scene {
         });
         Ok(Self {
             camera,
+            camera_path,
             edit_list,
             brush,
         })
@@ -131,6 +179,7 @@ impl Scene {
         }
         Ok(LoadedScene {
             camera: self.camera,
+            camera_path: self.camera_path.clone(),
             edit_list: self.edit_list.clone(),
             tree,
             cubes,
@@ -455,6 +504,19 @@ struct CameraFile {
     position: [f32; 3],
     target: [f32; 3],
     fov_y: f32,
+    #[serde(default)]
+    path: Option<PathFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PathFile {
+    radius: f32,
+    height: f32,
+    target: [f32; 3],
+    start_angle: f32,
+    angular_speed: f32,
+    frame_step: f32,
 }
 
 #[derive(Deserialize)]

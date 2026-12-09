@@ -14,7 +14,7 @@ use wgpu::util::DeviceExt;
 
 use dreams_csg::{Aabb, EditList, Fleck};
 
-use crate::scene::{AtlasData, Camera, LoadedScene, Scene};
+use crate::scene::{AtlasData, Camera, CameraPath, LoadedScene, Scene};
 
 const COMMON: &str = include_str!("shaders/common.wgsl");
 const HULL: &str = include_str!("shaders/hull.wgsl");
@@ -24,6 +24,7 @@ const POST: &str = include_str!("shaders/post.wgsl");
 const DEFERRED: &str = include_str!("shaders/deferred.wgsl");
 const SDF_GBUFFER: &str = include_str!("shaders/sdf_gbuffer.wgsl");
 const SSR: &str = include_str!("shaders/ssr.wgsl");
+const POSTFX: &str = include_str!("shaders/postfx.wgsl");
 
 #[derive(Clone, Copy, Debug)]
 pub struct RenderSettings {
@@ -34,6 +35,9 @@ pub struct RenderSettings {
     pub bloom: f32,
     pub fleck_mix: f32,
     pub debug: u32,
+    pub focus: f32,
+    pub dof: f32,
+    pub motion_blur: f32,
 }
 
 impl Default for RenderSettings {
@@ -46,6 +50,9 @@ impl Default for RenderSettings {
             bloom: 0.35,
             fleck_mix: 1.0,
             debug: 0,
+            focus: 4.7,
+            dof: 0.3,
+            motion_blur: 0.03,
         }
     }
 }
@@ -109,14 +116,22 @@ pub fn render_loaded(scene: &LoadedScene, settings: RenderSettings) -> Result<Im
         ..Default::default()
     }))?;
     let frame = Frame::new(&device, &queue, scene, settings)?;
+    let has_path = frame.camera_path.is_some();
+    let first_frame = if has_path {
+        settings.frames.saturating_sub(1)
+    } else {
+        0
+    };
+    let frame_count = if has_path { 1 } else { settings.frames };
     let mut accumulator = vec![0u64; settings.width as usize * settings.height as usize * 4];
-    for frame_index in 0..settings.frames {
+    for offset in 0..frame_count {
+        let frame_index = first_frame + offset;
         let image = frame.render(&device, &queue, settings, frame_index)?;
         for (sum, value) in accumulator.iter_mut().zip(image.pixels.iter()) {
             *sum += *value as u64;
         }
     }
-    let count = settings.frames as u64;
+    let count = frame_count as u64;
     let pixels = accumulator
         .into_iter()
         .map(|sum| ((sum + count / 2) / count) as u8)
@@ -133,10 +148,12 @@ pub fn render_loaded(scene: &LoadedScene, settings: RenderSettings) -> Result<Im
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
     sun: [f32; 4],
     params: [f32; 4],
     misc: [f32; 4],
+    focus: [f32; 4],
     volume_min: [f32; 4],
     volume_max: [f32; 4],
 }
@@ -172,6 +189,10 @@ struct Frame {
     width: u32,
     height: u32,
     camera: CameraUniform,
+    camera_source: Camera,
+    camera_path: Option<CameraPath>,
+    layer_count: u32,
+    bounds: Aabb,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     hull_pipeline: wgpu::RenderPipeline,
@@ -201,6 +222,10 @@ struct Frame {
     ssr_view: wgpu::TextureView,
     ssr_pipeline: wgpu::RenderPipeline,
     ssr_bind_group: wgpu::BindGroup,
+    _postfx_color: wgpu::Texture,
+    postfx_view: wgpu::TextureView,
+    postfx_pipeline: wgpu::RenderPipeline,
+    postfx_bind_group: wgpu::BindGroup,
     depth_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     bloom_pipeline: wgpu::ComputePipeline,
@@ -223,12 +248,18 @@ impl Frame {
         let width = settings.width;
         let height = settings.height;
         let max_array_layers = device.limits().max_texture_array_layers;
+        let layer_count = scene
+            .atlas
+            .as_ref()
+            .map(|a| a.layers.min(max_array_layers).max(1))
+            .unwrap_or(1);
         let camera = camera_uniform(
             &scene.camera,
             settings,
-            scene.atlas.as_ref(),
-            max_array_layers,
+            layer_count,
             scene.tree.config.bounds,
+            scene.camera_path.as_ref(),
+            0,
         );
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("camera"),
@@ -819,6 +850,97 @@ impl Frame {
             cache: None,
         });
 
+        let postfx_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("postfx_color"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let postfx_view = postfx_color.create_view(&Default::default());
+        let postfx_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("postfx_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let postfx_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("postfx_bind_group"),
+            layout: &postfx_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&ssr_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_world_view),
+                },
+            ],
+        });
+        let postfx_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("postfx"),
+            source: wgpu::ShaderSource::Wgsl(program(&[COMMON, POSTFX]).into()),
+        });
+        let postfx_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("postfx_pipeline_layout"),
+                bind_group_layouts: &[Some(&postfx_layout), Some(&camera_layout)],
+                immediate_size: 0,
+            });
+        let postfx_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("postfx_pipeline"),
+            layout: Some(&postfx_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &postfx_shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &postfx_shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let atlas_layers = scene
             .atlas
             .as_ref()
@@ -1012,7 +1134,7 @@ impl Frame {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&ssr_view),
+                    resource: wgpu::BindingResource::TextureView(&postfx_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -1104,7 +1226,7 @@ impl Frame {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&ssr_view),
+                    resource: wgpu::BindingResource::TextureView(&postfx_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -1154,6 +1276,10 @@ impl Frame {
         Ok(Self {
             _atlas_texture,
             camera,
+            camera_source: scene.camera,
+            camera_path: scene.camera_path.clone(),
+            layer_count,
+            bounds: scene.tree.config.bounds,
             width,
             height,
             camera_buffer,
@@ -1185,6 +1311,10 @@ impl Frame {
             ssr_view,
             ssr_pipeline,
             ssr_bind_group,
+            _postfx_color: postfx_color,
+            postfx_view,
+            postfx_pipeline,
+            postfx_bind_group,
             depth_view,
             sampler,
             bloom_pipeline,
@@ -1205,8 +1335,14 @@ impl Frame {
         _settings: RenderSettings,
         frame_index: u32,
     ) -> Result<Image> {
-        let mut camera = self.camera;
-        camera.misc[2] = frame_index as f32;
+        let camera = camera_uniform(
+            &self.camera_source,
+            _settings,
+            self.layer_count,
+            self.bounds,
+            self.camera_path.as_ref(),
+            frame_index,
+        );
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("frame"),
@@ -1363,6 +1499,28 @@ impl Frame {
             pass.draw(0..6, 0..self.fleck_count);
         }
         {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("MotionBlurNewMakeTiles_SingleDir_FocusBlurMain"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.postfx_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.postfx_pipeline);
+            pass.set_bind_group(0, &self.postfx_bind_group, &[]);
+            pass.set_bind_group(1, &self.camera_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("bloom"),
                 timestamp_writes: None,
@@ -1466,29 +1624,39 @@ fn program(parts: &[&str]) -> String {
 fn camera_uniform(
     camera: &Camera,
     settings: RenderSettings,
-    atlas: Option<&AtlasData>,
-    max_array_layers: u32,
+    layer_count: u32,
     bounds: Aabb,
+    path: Option<&CameraPath>,
+    frame: u32,
 ) -> CameraUniform {
-    let proj = Mat4::perspective_rh(
-        camera.fov_y,
-        settings.width as f32 / settings.height as f32,
-        0.05,
-        100.0,
-    );
+    let current = path
+        .map(|path| path.camera_at(camera, frame))
+        .unwrap_or(*camera);
+    let previous = path
+        .map(|path| path.camera_at(camera, frame.saturating_sub(1)))
+        .unwrap_or(current);
+    let aspect = settings.width as f32 / settings.height as f32;
+    let proj = Mat4::perspective_rh(current.fov_y, aspect, 0.05, 100.0);
     let view = Mat4::look_at_rh(
-        Vec3::from_array(camera.position),
-        Vec3::from_array(camera.target),
+        Vec3::from_array(current.position),
+        Vec3::from_array(current.target),
+        Vec3::Y,
+    );
+    let prev_view = Mat4::look_at_rh(
+        Vec3::from_array(previous.position),
+        Vec3::from_array(previous.target),
         Vec3::Y,
     );
     let view_proj = proj * view;
+    let prev_view_proj = proj * prev_view;
     CameraUniform {
         view_proj: view_proj.to_cols_array_2d(),
         inv_view_proj: view_proj.inverse().to_cols_array_2d(),
+        prev_view_proj: prev_view_proj.to_cols_array_2d(),
         eye: [
-            camera.position[0],
-            camera.position[1],
-            camera.position[2],
+            current.position[0],
+            current.position[1],
+            current.position[2],
             1.0,
         ],
         sun: [0.45, 0.78, 0.35, 0.0],
@@ -1498,12 +1666,11 @@ fn camera_uniform(
             settings.fleck_mix,
             settings.debug as f32,
         ],
-        misc: [
-            atlas
-                .map(|a| a.layers.min(max_array_layers).max(1))
-                .unwrap_or(1) as f32,
-            0.0,
-            0.0,
+        misc: [layer_count as f32, 0.0, frame as f32, 0.0],
+        focus: [
+            settings.focus.max(0.1),
+            settings.dof.max(0.0),
+            settings.motion_blur.max(0.0),
             0.0,
         ],
         volume_min: [bounds.min[0], bounds.min[1], bounds.min[2], 1.0],

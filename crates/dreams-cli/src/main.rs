@@ -57,6 +57,12 @@ enum Command {
         bloom: f32,
         #[arg(long, default_value_t = 1.0)]
         fleck_mix: f32,
+        #[arg(long, default_value_t = 4.7)]
+        focus: f32,
+        #[arg(long, default_value_t = 0.3)]
+        dof: f32,
+        #[arg(long, default_value_t = 0.03)]
+        motion_blur: f32,
         #[arg(long, default_value_t = 0)]
         debug: u32,
         #[arg(long)]
@@ -83,6 +89,9 @@ fn main() -> Result<()> {
             exposure,
             bloom,
             fleck_mix,
+            focus,
+            dof,
+            motion_blur,
             debug,
             out,
         } => {
@@ -94,6 +103,9 @@ fn main() -> Result<()> {
                 bloom,
                 fleck_mix,
                 debug,
+                focus,
+                dof,
+                motion_blur,
             };
             let image = render_scene(&scene, settings)?;
             image.write_png(&out)?;

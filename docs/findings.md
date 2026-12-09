@@ -382,3 +382,20 @@ The glass object is a `Sphere` at `(2.4, -0.55, 1.8)` with material 9; the POC s
 adds a mirror sphere. This is screen-space and single-layer: glass does not render the
 true back surface, SSR terminates at the first world-buffer hit, and neither pass has
 Dreams' reflection/refraction history or portal graph.
+
+### 9.2 Motion blur and focus blur call order (2026-12-09)
+`call_order.csv` from the main renderer (`FUN_00c19f60`) places the passes in this order:
+1. `FUN_0130b9a0` `MotionBlurNewMakeTiles.cs.pssl`
+2. `FUN_0130bd40` `MotionBlurNewDilateTiles.cs.pssl`
+3. `FUN_0130c0e0` `MotionBlurSingleDir.cs.pssl`
+4. `FUN_01538860` `FocusBlurCollectCS.cs.pssl`
+5. `FUN_01538c00` `FocusBlurTileDilateCS.cs.pssl`
+6. `FUN_015384d0` `FocusBlurPrefilterCS.cs.pssl`
+7. `FUN_01538fa0` `FocusBlurMainBlurCS.cs.pssl`
+8. `FUN_0137d1a0` TAA
+
+The port aggregates steps 1-3 into a camera-reprojected directional blur and steps
+4-7 into one depth-driven CoC pass. This is a behavioural port, not a byte-for-byte
+reimplementation: motion tiles, object motion and reflection history are still open.
+The POC camera path is 16 frames of the archived orbit; the final frame is rendered
+without unprojected temporal accumulation, because the port does not yet have TAA history.

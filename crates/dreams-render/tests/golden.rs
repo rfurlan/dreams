@@ -28,6 +28,9 @@ fn fleck_gallery_matches_accepted_golden() {
             bloom: 0.35,
             fleck_mix: 1.0,
             debug: 0,
+            focus: 4.7,
+            dof: 0.0,
+            motion_blur: 0.0,
         },
     )
     .expect("render golden");
@@ -81,6 +84,9 @@ fn fleck_mix_changes_the_resolved_image() {
                 bloom: 0.0,
                 fleck_mix: mix,
                 debug: 0,
+                focus: 4.7,
+                dof: 0.0,
+                motion_blur: 0.0,
             },
         )
         .expect("render mix comparison")
