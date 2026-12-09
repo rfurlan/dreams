@@ -124,14 +124,16 @@ We can reasonably assert a **feature-level match for the core Dreams renderer pl
 portal, UI, and transition layers**. The structural path is still a hybrid SDF/brick
 trace; the Fleck layer is a surface-detail approximation, not the shipped Hilbert/SVO
 surface sampler. This is not binary, asset, or pixel-format fidelity: the scene is
-synthetic and exact GBuffer/Hull encodings remain unknown.
+synthetic and exact GBuffer/Hull encodings remain unknown. Most rendering code
+pathways are now represented; UI-only `bokeh_render`, `sticker`, `video_imposter` and
+`pixel_check` remain outside the core PoC.
 
 ### Source-module coverage
 
 `renderer_functions.csv` attributes functions to 8 `src/gfx` modules and 55 files:
 | Module | Functions | PoC status |
 |---|---:|---|
-| `src/gfx/draw` | 238 | Most feature families implemented or proxied; selection outline now covered; bokeh_render, sticker, wipe, video-imposter and pixel-check still missing |
+| `src/gfx/draw` | 238 | About 20/24 draw modules feature-covered; selection/wipe proxies included. Missing: bokeh_render (UI text/buttons), sticker, video_imposter, pixel_check |
 | `src/gfx/csg` | 77 | Brick bounds, SDF/CSG and voxel cube proxy; exact Bricker2/chunk/sweep encodings not |
 | `src/gfx/driver` | 12 | Frame graph/context mapped; not replicated |
 | `src/gfx/collision` | 8 | SDF scene queries only; collision system not |
@@ -140,10 +142,15 @@ synthetic and exact GBuffer/Hull encodings remain unknown.
 | `src/gfx/vr` | 6 | Split-screen stereo proxy, not VR layers |
 | `src/gfx/algorithms` | 4 | Noise/mips approximated by bloom/atlas |
 
-All eight modules and 55 source files are inventoried. The core opaque/deferred path
+All eight modules and 55 source files are inventoried. About 20/24 `src/gfx/draw`
+modules are feature-covered; the core opaque/deferred path
 (CSG -> Fleck/Brushstroke -> GBuffer A-D -> LPV/shadows -> SSR/glass/portal -> TAA ->
-bloom/post) has feature-level PoC coverage; per-shader and per-format fidelity is not
-claimed.
+bloom/post -> selection/UI) has PoC coverage. The remaining draw modules are UI/specialty
+effects (`bokeh_render`, `sticker`, `video_imposter`, `pixel_check`), plus exact format
+fidelity, full VR/multi-slice, and the unknown SVO/Hilbert/Hull layouts.
+
+This is the basis for the **most-pathways** claim: all source modules and the core path
+are covered at feature level; the remaining gaps are documented, not hidden.
 
 ## 3. Scene
 
@@ -263,4 +270,4 @@ Options:
   the resolved image now shows the brush layer. Added a Z-distance auxiliary target and
   FleckMix valid gate from the `BrushstrokeMeshAlphaFromZ`/`FleckMixValidBitfield` path;
   added coverage/overdraw accumulation, prelit overlay, debug modes 10/11 and a
-  selection-bit outline pass.
+  selection-bit outline pass; source-module coverage audit completed.

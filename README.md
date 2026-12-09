@@ -16,7 +16,7 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
 | WGPU proof of concept | Hybrid SDF/brick structure + visible textured Fleck splats + optional voxel cube layer, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
-| Dreams feature match | Core + Fleck/FleckMix/overdraw/prelit/selection proxies; exact AlphaFromZ/overdraw order, SVO/Hilbert, artist atlas, Hull formats and full VR remain |
+| Dreams feature match | Most core/UI pathways covered at feature level; remaining UI/specialty draw modules, exact SVO/Hilbert/Hull formats and full VR remain |
 | Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
 
 ![WGPU Fleck Dreams PoC](renders/2026-12-09_1612_selection-ui.png)

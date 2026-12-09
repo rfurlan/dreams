@@ -250,6 +250,9 @@ brush alpha into an overdraw-coverage target, resolves it into the Fleck aux buf
 has an experimental prelit overlay (`--fleck-prelit`). Debug modes 10/11 expose coverage
 and prelit color; exact blend order and overdraw semantics remain open. A selection-bit
 outline pass covers `SelectionEffect.cpp`/`GfxID_Selection_Outlines` at feature level.
+Coverage audit: all 8 `src/gfx` modules are inventoried; about 20/24 draw modules are
+feature-covered. Remaining draw gaps are `bokeh_render` (UI text/buttons), `sticker`,
+`video_imposter`, and `pixel_check`; exact SVO/Hilbert/Hull formats and full VR remain.
 
 ## 8. Next experiments
 
