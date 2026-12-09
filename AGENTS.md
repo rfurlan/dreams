@@ -68,7 +68,8 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
   `...MultiSlice`, `GfxID_Reflect_GBufferC`.
 - PoC coverage: hybrid SDF/brick + brick-ordered Fleck splats with a procedural brush atlas, complex gallery scene,
   GBuffer A-D, LPV, cone visibility, sun/spot/fill shadows, SSR, screen-space glass,
-  portal view, UI/alpha, transition, DOF, motion blur, TAA, bloom and post; see `RENDERER.md`.
+  portal view, UI/alpha, transition, photo preset, stereo proxy, DOF, motion blur,
+  TAA, bloom and post; see `RENDERER.md`.
 - Voxel/CSG core: `src/gfx/csg/bricker2.cpp`, `chunk.cpp`, `sweep.cpp`, `brdf.cpp`;
   `Bricker2*` compute shaders; `.pssl` names `ps.start_voxelspace`,
   `ps.brick_index_bounds`, `ps.boundary_voxelspace_and_vsfs_lod0`, `ps.mdir_voxelspace`.

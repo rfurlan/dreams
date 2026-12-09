@@ -52,6 +52,15 @@ fn trace(ro: vec3<f32>, rd: vec3<f32>) -> TraceHit {
     return TraceHit(false, t);
 }
 
+fn camera_right() -> vec3<f32> {
+    let fwd = normalize(params.look.xyz - params.cam.xyz);
+    return normalize(cross(fwd, vec3<f32>(0.0, 1.0, 0.0)));
+}
+
+fn camera_origin(eye: f32) -> vec3<f32> {
+    return params.cam.xyz + camera_right() * eye * params.fx.z;
+}
+
 fn camera_ray(uv: vec2<f32>) -> vec3<f32> {
     // Image rows increase downward; camera space is y-up.
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0)
@@ -62,11 +71,11 @@ fn camera_ray(uv: vec2<f32>) -> vec3<f32> {
     return normalize(fwd + right * ndc.x * aspect_ratio() * FOV + up * ndc.y * FOV);
 }
 
-fn project_previous(p: vec3<f32>) -> vec2<f32> {
+fn project_previous(p: vec3<f32>, eye: f32) -> vec2<f32> {
     let fwd = normalize(params.prev_target.xyz - params.prev_cam.xyz);
     let right = normalize(cross(fwd, vec3<f32>(0.0, 1.0, 0.0)));
     let up = cross(right, fwd);
-    let rel = p - params.prev_cam.xyz;
+    let rel = p - (params.prev_cam.xyz + right * eye * params.fx.z);
     let z = max(dot(rel, fwd), 0.001);
     let ndc = vec2<f32>(
         dot(rel, right) / (z * aspect_ratio() * FOV),
@@ -114,8 +123,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let uv = (vec2<f32>(gid.xy) + 0.5) / params.size.xy;
+    let eye = select(-1.0, 1.0, gid.x >= dims.x / 2u) * params.fx.z;
     let rd = camera_ray(uv);
-    let ro = params.cam.xyz;
+    let ro = camera_origin(eye);
     let hit = trace(ro, rd);
     let idx = gid.y * dims.x + gid.x;
     let sun_dir = normalize(params.sun.xyz);
@@ -129,7 +139,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (m.id > 12.5) {
             prev_p = p - (moving_orb_pos(params.cam.w) - moving_orb_pos(params.prev_cam.w));
         }
-        let prev_uv = project_previous(prev_p);
+        let prev_uv = project_previous(prev_p, eye);
         gbuf_a[idx] = vec4<f32>(m.albedo, m.id);
         gbuf_b[idx] = vec4<f32>(n, m.rough);
         gbuf_c[idx] = vec4<f32>(p, hit.t);

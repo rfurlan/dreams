@@ -16,7 +16,7 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
 | WGPU proof of concept | Hybrid SDF/brick structure + brick-ordered Fleck splats with a brush atlas, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
-| Dreams feature match | Hybrid Fleck core matched at feature level; exact SVO/Hilbert flecks, artist brush atlas, Hull cube path, VR/multi-slice remain |
+| Dreams feature match | Hybrid Fleck core matched at feature level; exact SVO/Hilbert flecks, artist brush atlas, Hull cube path, full VR/multi-slice remain |
 | Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
 
 ![WGPU Fleck Dreams PoC](renders/2026-12-09_0512_fleck-ui.png)
@@ -37,6 +37,7 @@ Only original code, notes, and tooling bootstrap files are published here.
 ./scripts/render.sh --debug 5 --width 480 --height 270
 ./scripts/render.sh --focus 4.7 --dof 0.3 --motion-blur 0.03 --ui
 ./scripts/render.sh --transition 0.45 --ui
+./scripts/render.sh --stereo
 
 # 5. Run the checks
 cargo test -p dreams-poc-renderer

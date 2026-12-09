@@ -1167,6 +1167,7 @@ impl Renderer {
         motion_blur: f32,
         ui: bool,
         transition: f32,
+        stereo: f32,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
@@ -1202,7 +1203,7 @@ impl Renderer {
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
                 prev_misc: [prev_jitter[0], prev_jitter[1], 0.0, 0.0],
                 grid: [debug as f32, focus, dof_strength, motion_blur],
-                fx: [transition, self.fleck_row_bytes as f32 / 4.0, 0.0, 0.0],
+                fx: [transition, self.fleck_row_bytes as f32 / 4.0, stereo, 0.0],
             };
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -1217,7 +1218,7 @@ impl Renderer {
                 misc: [0.0, 0.0, exposure, bloom_strength],
                 prev_misc: [0.0, 0.0, 0.0, 0.0],
                 grid: [0.0, focus, dof_strength, motion_blur],
-                fx: [0.0, 0.0, 0.0, 0.0],
+                fx: [0.0, 0.0, stereo, 0.0],
             };
             self.queue
                 .write_buffer(&self.portal_params, 0, bytemuck::bytes_of(&portal_params));
@@ -1524,6 +1525,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut motion_blur = 0.03f32;
     let mut ui = false;
     let mut photo = false;
+    let mut stereo = 0.0f32;
     let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
 
@@ -1541,6 +1543,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--motion-blur" => motion_blur = args.next().ok_or("missing --motion-blur")?.parse()?,
             "--ui" => ui = true,
             "--photo" => photo = true,
+            "--stereo" => stereo = 0.25,
             "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
             other => return Err(format!("unknown argument: {other}").into()),
@@ -1590,6 +1593,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         motion_blur,
         ui,
         transition,
+        stereo,
     );
     let rgba = renderer.readback(if ui {
         &renderer.ui_out

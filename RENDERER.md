@@ -93,8 +93,8 @@ included in the per-frame brick rebuild and in the motion-vector calculation.
 | Transition | diagonal wipe against previous frame | implemented (approximate) |
 | Grade / bloom / post | ACES, three-scale bloom, saturation, grain, vignette | implemented |
 | TAA | motion reprojection + neighbourhood clamp | implemented |
-| Photo mode | post/readback only | partial |
-| VR / multi-slice | not implemented | missing |
+| Photo mode | clean still preset (`--photo`) | partial |
+| VR / multi-slice | split-screen parallax proxy (`--stereo`) | partial |
 | Panorama / Screen layer | not implemented | missing |
 
 We can reasonably assert a **feature-level match for the core Dreams renderer plus Fleck,
@@ -137,6 +137,7 @@ Options:
 | `--ui` | off | enable the alpha/UI overlay |
 | `--photo` | off | clean still: no UI/transition/motion blur, reduced DOF |
 | `--transition` | 0.0 | diagonal wipe amount against the previous frame |
+| `--stereo` | off | split-screen parallax proxy (eye offset 0.25) |
 | `--debug` | 0 | `1` albedo, `2` normal, `3` depth, `4` sky visibility, `5` LPV, `6` bloom, `7` shaded after SSR, `8` isolated Fleck coverage |
 | `--out` | `renders/poc.png` | PNG path; `scripts/render.sh` supplies a UTC timestamp |
 
@@ -155,6 +156,7 @@ Options:
 - UI variant: `renders/2026-12-09_0512_fleck-ui.png`.
 - Isolated textured Fleck coverage: `renders/2026-12-09_0513_fleck-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
+- Stereo proxy: `renders/2026-12-09_0514_stereo-proxy.png`.
 - Debug views confirmed: albedo/material, normal/roughness, depth, sky visibility,
   LPV RGB, bloom, post-SSR shading and final composite.
 - `cargo test -p dreams-poc-renderer` parses every WGSL module with `naga`.
@@ -176,8 +178,9 @@ Options:
 - Portal uses a second camera and a disc mask, not the game's portal/transition graph.
 - Motion blur reflects camera and one animated object; full object velocity is not modeled.
 - Bloom is three-scale, not the ten-level Dreams pyramid.
-- Panorama/screen layers and VR/multi-slice remain missing; photo capture is a clean
-  still preset, not the full in-game photo mode.
+- Panorama/screen layers remain missing; photo capture is a clean still preset, not the
+  full in-game photo mode. Stereo is a split-screen parallax proxy, not the game's
+  multi-slice VR path.
 - Transition is a screen wipe, not the game's transition graph.
 - Lighting is analytic SDF shadowing, not the game's shadow data layouts.
 
@@ -194,4 +197,4 @@ Options:
 - 2026-12-09: pivoted to the hybrid Fleck direction after reading `INTEL.md`; added a
   21k-sample Fleck surface layer, instanced alpha quads, stochastic coverage and TAA;
   added isolated Fleck debug output. The structural pass remains a PoC trace. Added a
-  procedural 4x4 brush atlas and brick/Morton ordering.
+  procedural 4x4 brush atlas, brick/Morton ordering, photo preset and stereo proxy.
