@@ -96,7 +96,12 @@ impl EditList {
         let mut material = 0;
         let mut initialized = false;
         for edit in &self.edits {
-            let primitive_distance = primitive_distance(&edit.primitive, p);
+            let local = [
+                p[0] - edit.offset[0],
+                p[1] - edit.offset[1],
+                p[2] - edit.offset[2],
+            ];
+            let primitive_distance = primitive_distance(&edit.primitive, local);
             match edit.op {
                 SdfOp::Union => {
                     if !initialized || primitive_distance < distance {
@@ -164,7 +169,7 @@ impl EditList {
             if matches!(edit.op, SdfOp::Subtract) {
                 continue;
             }
-            let primitive = primitive_bounds(&edit.primitive);
+            let primitive = offset_bounds(primitive_bounds(&edit.primitive), edit.offset);
             bounds = Some(match bounds {
                 Some(existing) => Aabb::new(
                     [
@@ -183,6 +188,21 @@ impl EditList {
         }
         bounds
     }
+}
+
+fn offset_bounds(bounds: Aabb, offset: [f32; 3]) -> Aabb {
+    Aabb::new(
+        [
+            bounds.min[0] + offset[0],
+            bounds.min[1] + offset[1],
+            bounds.min[2] + offset[2],
+        ],
+        [
+            bounds.max[0] + offset[0],
+            bounds.max[1] + offset[1],
+            bounds.max[2] + offset[2],
+        ],
+    )
 }
 
 pub fn primitive_bounds(primitive: &SdfPrimitive) -> Aabb {
@@ -248,6 +268,7 @@ mod tests {
         EditList::new(vec![Edit {
             op: SdfOp::Union,
             primitive: SdfPrimitive::Sphere { radius },
+            offset: [0.0; 3],
             material: 7,
         }])
     }
@@ -273,6 +294,7 @@ mod tests {
             primitive: SdfPrimitive::Box {
                 half_extents: [1.0, 0.5, 2.0],
             },
+            offset: [0.0; 3],
             material: 1,
         }]);
         let torus_sdf = EditList::new(vec![Edit {
@@ -281,6 +303,7 @@ mod tests {
                 major: 1.0,
                 minor: 0.25,
             },
+            offset: [0.0; 3],
             material: 2,
         }]);
         for point in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.2, 0.4, 0.5]] {

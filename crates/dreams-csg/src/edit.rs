@@ -41,6 +41,8 @@ pub enum SdfOp {
 pub struct Edit {
     pub op: SdfOp,
     pub primitive: SdfPrimitive,
+    /// World-space translation applied before primitive evaluation.
+    pub offset: [f32; 3],
     pub material: u32,
 }
 

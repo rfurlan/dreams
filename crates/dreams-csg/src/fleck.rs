@@ -283,6 +283,7 @@ mod tests {
             &EditList::new(vec![Edit {
                 op: SdfOp::Union,
                 primitive: SdfPrimitive::Sphere { radius: 0.9 },
+                offset: [0.0; 3],
                 material: 1,
             }]),
             &BrickConfig::default(),

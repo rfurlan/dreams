@@ -182,6 +182,11 @@ fn vec3(values: [f32; 3], name: &str) -> Result<[f32; 3]> {
 }
 
 fn parse_op(op: &OpFile) -> Result<Edit> {
+    if let Some(offset) = op.offset {
+        if !offset.iter().all(|v| v.is_finite()) {
+            bail!("op offset must be finite");
+        }
+    }
     let primitive = match op.kind.as_str() {
         "sphere" => {
             require_len(&op.params, "sphere", 1)?;
@@ -249,6 +254,7 @@ fn parse_op(op: &OpFile) -> Result<Edit> {
     Ok(Edit {
         op: sdf_op,
         primitive,
+        offset: op.offset.unwrap_or([0.0; 3]),
         material: op.material,
     })
 }
@@ -319,6 +325,8 @@ struct OpFile {
     op: String,
     kind: String,
     params: Vec<f32>,
+    #[serde(default)]
+    offset: Option<[f32; 3]>,
     material: u32,
 }
 
