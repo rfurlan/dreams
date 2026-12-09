@@ -1,0 +1,33 @@
+{
+  "generated_by": "dreams-cli render via scripts/verify-port.sh",
+  "assets": {
+    "gnf": 143,
+    "unimesh": 31,
+    "hsmb": 1,
+    "shader_slots": 604,
+    "shader_nonempty": 557,
+    "orb_shdr_occurrences": 145
+  },
+  "brush_atlas": {
+    "format": "BC7",
+    "width": 256,
+    "height": 256,
+    "slices": 512,
+    "mip_range": "0..8",
+    "tile_mode": 13,
+    "data_offset": 256,
+    "slice_stride": 92160,
+    "rgba8_fnv1a_slice0": "0xbbda21b69de7af8c"
+  },
+  "golden": {
+    "scene": "fixtures/scenes/fleck_gallery.json",
+    "width": 512,
+    "height": 288,
+    "frames": 1,
+    "exposure": 1.0,
+    "bloom": 0.35,
+    "fleck_mix": 1.0,
+    "mean_absolute_error_limit": 2.0,
+    "image": "fixtures/expected/fleck_gallery_512x288.png.b64"
+  }
+}

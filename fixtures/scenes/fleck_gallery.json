@@ -1,0 +1,19 @@
+{
+  "camera": {
+    "position": [0.0, 1.6, 5.5],
+    "target": [0.0, 0.2, 0.0],
+    "fov_y": 0.85
+  },
+  "sdf": {
+    "ops": [
+      {"op": "union", "kind": "sphere", "params": [1.0], "material": 1},
+      {"op": "union", "kind": "torus", "params": [1.65, 0.14], "material": 2},
+      {"op": "subtract", "kind": "sphere", "params": [0.58], "material": 0},
+      {"op": "union", "kind": "box", "params": [0.32, 0.32, 0.32], "material": 3}
+    ]
+  },
+  "brush": {
+    "atlas": "data/splats/brushstroke_alpha.gnf",
+    "meshes": "data/splats/brushstroke_meshes.bin"
+  }
+}

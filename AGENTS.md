@@ -91,9 +91,14 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
 | `scripts/setup-tools.sh` | pinned, no-sudo toolchain installer |
 | `scripts/extract-relevant.sh` | selective extraction (no videos/dev levels) + unself |
 | `scripts/ghidra/` | headless analysis helpers: disable heavy analyzers, string xrefs, ordered calls, decompile |
-| `scripts/render.sh` | render to a UTC-timestamped file in `renders/` |
-| `crates/poc-renderer/` | headless multi-pass WGPU deferred renderer |
-| `RENDERER.md` | living model: Dreams pipeline and PoC mapping |
+| `scripts/render.sh` | render to a UTC-timestamped file in `renders/port/` |
+| `scripts/verify-port.sh` | format/CSG/render acceptance gate |
+| `crates/dreams-formats/` | GNF, HSMB, unimesh, `dd.shaders`, level readers |
+| `crates/dreams-csg/` | SDF edits, Bricker2 bricks, Hull cubes, Fleck sampling |
+| `crates/dreams-render/` | headless WGPU frame graph |
+| `crates/dreams-cli/` | inspect/dump/render CLI |
+| `archive/` | archived synthetic PoC at tag `poc-renderer-v1`, reference-only |
+| `RENDERER.md` | living model: Dreams pipeline and port mapping |
 | `docs/findings.md` | evidence, formats, renderer hypotheses |
 | `docs/pipeline-map.md` | Ghidra-backed frame pipeline and function anchors |
 | `scripts/ghidra/README.md` | helper usage and bounded-analysis recipe |
@@ -124,25 +129,26 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
    `GfxID_*` names have no direct xrefs; use `src/gfx/*` anchors and ordered calls.
 5. **Document** confirmed behavior in `docs/findings.md` and `docs/pipeline-map.md`;
    keep speculation labelled.
-6. **PoC**: change one variable at a time in `crates/poc-renderer`, render to PNG, compare.
-   Use `--debug 1..7` to inspect G-buffer, visibility, LPV, bloom and pre-post shading.
-   Every experiment goes to `renders/YYYY-MM-DD_HHMM_<slug>.png` via `scripts/render.sh`;
-   add its configuration to `renders/README.md`. Update `RENDERER.md` with any new
-   confirmed stage or simplification.
-7. **Verify** before claiming progress: build, unit test the WGSL, run the renderer, inspect
-   the PNG; for extractor changes, run `info`/`list` against the real package.
+6. **Port**: change one variable at a time in the active `crates/dreams-*` crates, render
+   to PNG, compare. Use `--debug` to inspect the G-buffer, coverage, LPV, bloom and
+   pre-post shading. Every experiment goes to `renders/port/YYYY-MM-DD_HHMM_<slug>.png`
+   via `scripts/render.sh`; add its configuration to `renders/port/README.md`. Update
+   `RENDERER.md` with any new confirmed stage or simplification.
+7. **Verify** before claiming progress: `./scripts/verify-port.sh`, inspect the PNG; for
+   extractor changes, run `info`/`list` against the real package.
 
-## PoC conventions
+## Port conventions
 
-- `wgpu` 31, edition 2024, headless compute passes; no windowing dependency.
-- Pipeline: brick bounds -> GBuffer A-D -> LPV inject/propagate -> deferred shade ->
-  TAA -> bloom -> post. Debug outputs must remain reproducible.
-- The shader must parse under `naga`; `cargo test -p dreams-poc-renderer` enforces this.
+- `wgpu` 31, edition 2024, headless; no windowing dependency.
+- Pipeline target: Hull cubes -> GBuffer A-D -> Fleck coverage -> LPV inject/propagate
+  -> deferred shade -> TAA -> bloom -> post. Debug outputs must be reproducible.
+- The shader must parse under `naga`; `cargo test -p dreams-render` enforces this.
+- Asset tests are gated by `DREAMS_ASSET_ROOT`; authored fixtures run without it.
 - Outputs are deterministic for a given resolution and adapter; do not add frame-time
   dependence unless a test pins it.
-- Keep the PoC honest: files under `renders/` are our renderer, not Dreams screenshots;
-  the reconstruction is feature-level, not binary/asset/pixel-format equivalent, and its
-  limits are listed in `RENDERER.md`.
+- Keep the port honest: files under `renders/port/` are our renderer, not Dreams
+  captures; the reconstruction is feature-level, not binary/asset/pixel-format
+  equivalent, and its limits are listed in `RENDERER.md`.
 
 ## Open questions
 

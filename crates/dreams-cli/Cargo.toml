@@ -1,0 +1,15 @@
+[package]
+name = "dreams-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Inspection and rendering CLI for the Dreams renderer port"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+dreams-csg = { path = "../dreams-csg" }
+dreams-formats = { path = "../dreams-formats" }
+dreams-render = { path = "../dreams-render" }
+serde_json.workspace = true
+png.workspace = true

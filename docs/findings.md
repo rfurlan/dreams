@@ -172,9 +172,9 @@ resource list.
 GNFs, splat textures, imp meshes, and SVG/PNG UI assets. The nine `.zip` files (7.2 GiB)
 under `data/dev_levels` are development levels, not renderer code.
 
-## 6. PoC status
+## 6. Archived PoC status
 
-`crates/poc-renderer` is a headless multi-pass WGPU deferred renderer:
+`archive/poc-renderer` (tag `poc-renderer-v1`) is the archived headless multi-pass WGPU renderer. The active port is described in section 9.
 
 - conservative brick distance grid over an SDF/CSG scene;
 - GBuffer A (albedo/material), B (normal/roughness), C (world/depth), D (emissive/AO);
@@ -185,8 +185,9 @@ under `data/dev_levels` are development levels, not renderer code.
 - TAA history, two-scale bloom, ACES/contrast/saturation/vignette/grain;
 - PNG readback (`renders/2026-12-09_1612_selection-ui.png`) and debug views (`--debug 1..8`).
 
-It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
-[`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.
+It was a **pipeline-level** PoC, not a binary-compatible Dreams renderer. It is retained as a
+behavioral reference; see [`../archive/RENDERER-poc.md`](../archive/RENDERER-poc.md) and
+the active [`../RENDERER.md`](../RENDERER.md).
 
 ### Fleck direction
 
@@ -196,7 +197,7 @@ surface samples are ordered along a Hilbert curve, and multi-scale textured brus
 ("Flecks") are splatted with stochastic alpha and resolved by aggressive TAA. This means
 the original POC's pure SDF raymarch was structurally wrong for the shipped path.
 
-The POC now retains the SDF/brick trace as a structural proxy but adds a Fleck surface
+The archived POC retained the SDF/brick trace as a structural proxy but adds a Fleck surface
 layer: CPU surface sampling, instanced camera-facing brush quads, stochastic discard,
 and TAA accumulation. `--debug 8` isolates the Fleck coverage. This is a hybrid
 approximation, not the game's Hilbert/SVO sampler or artist brush atlas.
@@ -264,3 +265,67 @@ feature-covered. Remaining draw gaps are `bokeh_render` (UI text/buttons), `stic
    proxy meshes.
 4. Extract the GNF textures and identify G-buffer/BRDF/LUT inputs.
 5. Capture a frame from a legally run copy and compare pass outputs to the hypothesis.
+
+## 9. Port evidence (2026-12-09)
+
+The synthetic-output PoC was archived at tag `poc-renderer-v1`; the active workspace is
+`dreams-formats`, `dreams-csg`, `dreams-render`, `dreams-cli`. Confirmed layout evidence
+from the extracted files and the bounded Ghidra run:
+
+### GNF
+
+- Header: `GNF `, contents size at `0x04`, version/texture_count/alignment at
+  `0x08..0x0b`, total size at `0x0c`.
+- Texture descriptor at `0x10`: word1 `surface_format:6@20`, `channel_type:4@26`;
+  word2 `(width-1):14@0`, `(height-1):14@14`; word3 `mip levels`, `tile_mode:5@20`,
+  texture type; word4 `(depth-1):13@0`, `(pitch-1):14@13`; word5 array slice range;
+  word7 at `0x2c` is the pixel-data byte size.
+- `brushstroke_alpha.gnf`: BC7 (`0x29`), 256x256, 512 slices, mips 0..8, tile mode 13,
+  data offset `0x100`, data size 47,185,920, slice stride 92,160. Mip sizes are aligned
+  to `block_bytes * 64` (1024 for BC7, 512 for BC1/BC4); the 9 mips per slice sum to the
+  observed slice stride.
+- Tile mode 13 is `Thin_1DThin`: row-major 8x8 micro-tiles of blocks, with the
+  6-bit `x0,y0,x1,y1,x2,y2` interleave inside each tile. Slice 0 RGBA8 FNV-1a hash is
+  `0xbbda21b69de7af8c` (slice 1 differs), recorded by the asset-gated test.
+- 143 GNF files parse; non-BC7 formats are exposed for inspection and rejected only by
+  `decode_slice`.
+
+### HSMB
+
+- Header 20 bytes: `HSMB`, version 4, mesh count 896, vertex count 318,836, index count
+  1,687,533. The mesh table starts at `0x14` (not `0x380`; `0x380` is merely one table
+  entry) and uses 12-byte records `(vertex_start, index_start, index_count)`.
+- Streams exactly fill the observed 5,936,526-byte file: table end `0x2a14`, vertex
+  stream 318,836 * 8 bytes, index stream 1,687,533 * u16.
+- All 896 meshes validate with local u16 indices; vertex words are exposed raw
+  (`[41084, 31323, 35291, 0]` for vertex 0). The meaning of the four u16 words is not
+  confirmed.
+
+### unimesh and shader package
+
+- `unimesh` header: magic `0xBAD50BAD`, version 2, words at `0x08/0x0c/0x10` (e.g.
+  `770/1536/16` for `Cylinderhead.unimesh`); section and vertex semantics remain
+  unverified. All 31 files parse via the raw-header reader.
+- `dd.shaders`: 604 slots at `0x20`, 557 non-empty, 145 `OrbShdr` occurrences, 134
+  contained in non-empty records, exactly the counts recorded by the asset test.
+- `FUN_0010a4e0` is MurmurHash3 x64 128. A 1,472-name candidate sweep produced 0
+  low-64-bit matches; the shader-name-to-record map remains unresolved.
+
+### Dev-level container (blocked)
+
+`data/dev_levels/dev_levels_00.zip` extracts to 610,125,646 bytes. It has 5,513 local
+ZIP headers and no central directory; 4,653+ entries extract before the first empty
+name, and a full local-header scan extracts all 5,513 (330 MB). The container mixes
+`dat9` (4,489), JPEG (333), `ummm` (108), `TRST` (85) and opaque blobs. `bloblist*.dat`
+is a hash/offset index whose record semantics are not confirmed; `dat9` bodies are
+high-entropy and have no edit-list header match. The UGC reader is therefore **blocked**;
+authored CSG fixtures remain the verified fallback.
+
+### Brushstroke anchors
+
+The bounded `DecompileAt` run recovered `FUN_00c463e0` (130,980-byte C output),
+`FUN_0010a4e0`, `FUN_0126f740`, `FUN_012f80d0`, `FUN_012ea5d0` and `FUN_013bc0a0`.
+The asset xrefs CSV contains the two `/app0/data/splats/brushstroke_*` paths and the
+`brushstroke_icon_texture.gnf` UI path. The plan's “five brushstroke paths” expectation
+is falsified: the binary has two splat paths plus one UI path. `csg_order.csv` and the
+manifest with input/output hashes are under `work/ghidra/out/` (ignored).

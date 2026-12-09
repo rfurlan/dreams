@@ -1,0 +1,10 @@
+[package]
+name = "dreams-csg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Recovered Dreams SDF edit evaluation, Bricker2 bricks, Hull cubes and Fleck sampling"
+
+[dependencies]
+dreams-formats = { path = "../dreams-formats" }
+serde.workspace = true

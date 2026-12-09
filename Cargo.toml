@@ -1,3 +1,27 @@
 [workspace]
-members = ["crates/poc-renderer"]
+members = [
+    "crates/dreams-formats",
+    "crates/dreams-csg",
+    "crates/dreams-render",
+    "crates/dreams-cli",
+]
 resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+anyhow = "1"
+bcdec_rs = "0.2.1"
+bytemuck = { version = "1.24", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"] }
+glam = "0.30"
+naga = { version = "31.0", features = ["wgsl-in"] }
+png = "0.18"
+pollster = "1.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+wgpu = "31.0"

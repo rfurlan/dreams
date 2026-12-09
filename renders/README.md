@@ -1,4 +1,8 @@
-# Render outputs
+# Historical PoC render outputs
+
+These images belong to the archived synthetic-output PoC (`poc-renderer-v1`). They are
+not Dreams screenshots and are not outputs of the active port. New renders go to
+[`port/`](port/).
 
 Chronological record of experimental renders. Files use UTC timestamps so lexical
 sorting matches project history:

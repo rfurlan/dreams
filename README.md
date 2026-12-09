@@ -1,10 +1,10 @@
 # Dreams renderer reverse engineering
 
 Research project targeting the rendering system of **Dreams** (Media Molecule, PS4) and a
-proof-of-concept reconstruction in **Rust + WGPU**.
+testable Rust + WGPU port of its recovered renderer, CSG/Bricker2, Hull and Fleck paths.
 
-The game package is treated as read-only input and is **not** part of this repository.
-Only original code, notes, and tooling bootstrap files are published here.
+The game package is read-only input and is **not** part of this repository. Only original
+code, tests, notes and tooling bootstrap files are published here.
 
 ## Status
 
@@ -12,14 +12,17 @@ Only original code, notes, and tooling bootstrap files are published here.
 |---|---|
 | PS4 PKG / PFS extraction | Working: `extract/DreamsExtract.cs` + LibOrbisPkg |
 | SELF → ELF | Working: `ps4_unself` on `eboot.bin` / `.prx` |
-| Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
-| Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
-| WGPU proof of concept | Hybrid SDF/brick structure + visible textured Fleck splats + optional voxel cube layer, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
-| Dreams feature match | Most core/UI pathways covered at feature level; remaining UI/specialty draw modules, exact SVO/Hilbert/Hull formats and full VR remain |
-| Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
+| Evidence archive | [`docs/findings.md`](docs/findings.md) |
+| Renderer port | GBuffer A-D + deferred shading + Hilbert Fleck layer + bloom/post in `dreams-render`; LPV/TAA and the UGC reader remain open |
+| Living model | [`RENDERER.md`](RENDERER.md) |
+| Archived synthetic PoC | Tag `poc-renderer-v1`, source under [`archive/`](archive/) |
 
-![WGPU Fleck Dreams PoC](renders/2026-12-09_1612_selection-ui.png)
+The active work is a port, not an art-direction exercise. GNF/HSMB tables, CSG edits,
+Bricker2/Hull cubes, the Hilbert Fleck sampler and the WGPU GBuffer/deferred/bloom/post
+path are implemented. LPV, TAA, the real UGC edit list, HSMB vertex semantics and the
+shader-name hash map remain open; the port falls back to explicitly labelled authored
+scenes where the real container is unresolved.
 
 ## Quick start
 
@@ -27,44 +30,43 @@ Only original code, notes, and tooling bootstrap files are published here.
 # 1. Install the RE toolchain into ./tools (gitignored, no sudo)
 ./scripts/setup-tools.sh
 
-# 2. Extract the renderer-relevant files from your own copy of the package
+# 2. Extract renderer-relevant files from your own package copy
 ./scripts/extract-relevant.sh "source/Dreams (v2.64 Remaster).pkg"
 
-# 3. Render a timestamped PoC into renders/
-./scripts/render.sh --width 1280 --height 720 --frames 16
+# 3. Inspect a real asset through the new format library
+cargo run -p dreams-cli -- inspect \
+  work/extracted/data/splats/brushstroke_alpha.gnf --json
 
-# 4. Inspect a pipeline stage, or tune lens/lighting
-./scripts/render.sh --debug 5 --width 480 --height 270
-./scripts/render.sh --focus 4.7 --dof 0.3 --motion-blur 0.03 --ui
-./scripts/render.sh --transition 0.45 --ui
-./scripts/render.sh --stereo
-./scripts/render.sh --fleck-mix 1 --fleck-size 1.5 --fleck-proj 2.0
+# 4. Render an authored CSG fixture (real brush assets when DREAMS_ASSET_ROOT is set)
+cargo run -p dreams-cli -- render --scene fixtures/scenes/csg_gallery.json \
+  --width 512 --height 288 --frames 1 --out /tmp/dreams-port.png
 
-# 5. Run the checks
-cargo test -p dreams-poc-renderer
-dotnet build extract/DreamsExtract.csproj -c Release
+# 5. Verify the port
+./scripts/verify-port.sh
 ```
 
-`source/` and `work/` are gitignored. The package and all extracted game content stay local.
+`source/` and `work/` are gitignored. No extracted game content is committed.
 
 ## Repository layout
 
-```
-AGENTS.md                 project instructions and findings for future agents
-RENDERER.md               living model: Dreams pipeline -> WGPU PoC mapping
-extract/                  C# selective PKG/PFS extractor (LibOrbisPkg)
-scripts/setup-tools.sh    pinned LibOrbisPkg, ps4_unself, JDK 25, Ghidra, 7-Zip
-scripts/extract-relevant.sh
-scripts/ghidra/           headless analysis helpers (xrefs, call order, decompile)
-crates/poc-renderer/      headless WGPU SDF raymarcher
-renders/                  chronological render archive (see renders/README.md)
-docs/findings.md          package, shader, and renderer notes
-docs/pipeline-map.md      Ghidra-backed frame pipeline and anchors
-renders/2026-12-09_0423_pipeline-debug-montage-v1.png
-  G-buffer / LPV / bloom / final montage (see renders/README.md)
-tools/                    third-party installs (gitignored)
-work/                     extracted game data and analysis output (gitignored)
-source/                   the .pkg (gitignored)
+```text
+AGENTS.md                   project instructions and evidence rules
+RENDERER.md                 living port model and status matrix
+archive/                    archived synthetic PoC; tag poc-renderer-v1
+extract/                    C# selective PKG/PFS extractor (LibOrbisPkg)
+scripts/setup-tools.sh      pinned RE toolchain installer
+scripts/extract-relevant.sh selective package extraction + unself
+scripts/render.sh           timestamped port render into renders/port/
+scripts/verify-port.sh      format/CSG/render verification gate
+scripts/ghidra/             bounded analysis, xrefs, call order, decompile helpers
+crates/dreams-formats/      GNF, HSMB, unimesh, shader package, level readers
+crates/dreams-csg/          SDF edits, Bricker2 bricks, Hull cubes, Fleck samples
+crates/dreams-render/       headless WGPU frame graph
+crates/dreams-cli/          inspect/dump/render CLI
+fixtures/                   authored scene and expected-metadata fixtures
+renders/port/               chronological port outputs
+docs/                       findings and Ghidra-backed pipeline map
+tools/ work/ source/        local RE toolchain, extracted data, package (ignored)
 ```
 
 ## Legal
