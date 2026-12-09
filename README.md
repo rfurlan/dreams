@@ -15,10 +15,11 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
-| WGPU proof of concept | Baseline SDF raymarcher: `crates/poc-renderer` |
-| Dreams-accurate reconstruction | Not yet; next milestone is bricked-voxel SDF + deferred passes |
+| WGPU proof of concept | Multi-pass deferred renderer: brick bounds, GBuffer A-D, LPV, shadows, TAA, bloom/post |
+| Dreams-accurate reconstruction | Approximate core path; missing spot/ortho shadows, SSR/DOF, glass/portal, UI/VR |
+| Living renderer model | [`RENDERER.md`](RENDERER.md) documents the recovered pipeline and PoC mapping |
 
-![WGPU SDF baseline](docs/poc.png)
+![WGPU deferred Dreams PoC](renders/2026-12-08_2124_multipass-deferred.png)
 
 ## Quick start
 
@@ -29,10 +30,13 @@ Only original code, notes, and tooling bootstrap files are published here.
 # 2. Extract the renderer-relevant files from your own copy of the package
 ./scripts/extract-relevant.sh "source/Dreams (v2.64 Remaster).pkg"
 
-# 3. Render the baseline PoC
-cargo run -p dreams-poc-renderer -- --out docs/poc.png
+# 3. Render a timestamped PoC into renders/
+./scripts/render.sh --width 1280 --height 720 --frames 16
 
-# 4. Run the checks
+# 4. Inspect a pipeline stage
+./scripts/render.sh --debug 5 --width 480 --height 270
+
+# 5. Run the checks
 cargo test -p dreams-poc-renderer
 dotnet build extract/DreamsExtract.csproj -c Release
 ```
@@ -43,13 +47,17 @@ dotnet build extract/DreamsExtract.csproj -c Release
 
 ```
 AGENTS.md                 project instructions and findings for future agents
+RENDERER.md               living model: Dreams pipeline -> WGPU PoC mapping
 extract/                  C# selective PKG/PFS extractor (LibOrbisPkg)
 scripts/setup-tools.sh    pinned LibOrbisPkg, ps4_unself, JDK 25, Ghidra, 7-Zip
 scripts/extract-relevant.sh
 scripts/ghidra/           headless analysis helpers (xrefs, call order, decompile)
 crates/poc-renderer/      headless WGPU SDF raymarcher
+renders/                  chronological render archive (see renders/README.md)
 docs/findings.md          package, shader, and renderer notes
 docs/pipeline-map.md      Ghidra-backed frame pipeline and anchors
+renders/2026-12-08_2123_pipeline-debug-montage.png
+  G-buffer / LPV / bloom / final montage (see renders/README.md)
 tools/                    third-party installs (gitignored)
 work/                     extracted game data and analysis output (gitignored)
 source/                   the .pkg (gitignored)

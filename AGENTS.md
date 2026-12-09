@@ -15,6 +15,8 @@ not a playable game or an asset redistribution project.
   hashes, and behavior; keep extracted bytes in `work/`.
 - **Reproduce from a legally obtained package.** The repo must remain useful without
   shipping `Dreams (v2.64 Remaster).pkg`.
+- **Maintain `RENDERER.md` as the living model.** When the pipeline map or PoC stages
+  change, update the recovered stages, implementation mapping, and limitations.
 - **Update `docs/findings.md` when a hypothesis is confirmed or falsified.** Keep
   confirmed facts separate from inference.
 
@@ -85,11 +87,13 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
 | `scripts/setup-tools.sh` | pinned, no-sudo toolchain installer |
 | `scripts/extract-relevant.sh` | selective extraction (no videos/dev levels) + unself |
 | `scripts/ghidra/` | headless analysis helpers: disable heavy analyzers, string xrefs, ordered calls, decompile |
-| `crates/poc-renderer/` | headless WGPU compute SDF raymarcher |
+| `scripts/render.sh` | render to a UTC-timestamped file in `renders/` |
+| `crates/poc-renderer/` | headless multi-pass WGPU deferred renderer |
+| `RENDERER.md` | living model: Dreams pipeline and PoC mapping |
 | `docs/findings.md` | evidence, formats, renderer hypotheses |
 | `docs/pipeline-map.md` | Ghidra-backed frame pipeline and function anchors |
 | `scripts/ghidra/README.md` | helper usage and bounded-analysis recipe |
-| `docs/poc.png` | baseline render |
+| `renders/` | chronological render archive; naming and configs in `renders/README.md` |
 | `work/` | extracted data, Ghidra projects, logs (ignored) |
 | `tools/` | third-party installs (ignored) |
 
@@ -117,16 +121,23 @@ See [`docs/findings.md`](docs/findings.md) for evidence and
 5. **Document** confirmed behavior in `docs/findings.md` and `docs/pipeline-map.md`;
    keep speculation labelled.
 6. **PoC**: change one variable at a time in `crates/poc-renderer`, render to PNG, compare.
+   Use `--debug 1..7` to inspect G-buffer, visibility, LPV, bloom and pre-post shading.
+   Every experiment goes to `renders/YYYY-MM-DD_HHMM_<slug>.png` via `scripts/render.sh`;
+   add its configuration to `renders/README.md`. Update `RENDERER.md` with any new
+   confirmed stage or simplification.
 7. **Verify** before claiming progress: build, unit test the WGSL, run the renderer, inspect
    the PNG; for extractor changes, run `info`/`list` against the real package.
 
 ## PoC conventions
 
-- `wgpu` 31, edition 2024, headless compute pass; no windowing dependency.
+- `wgpu` 31, edition 2024, headless compute passes; no windowing dependency.
+- Pipeline: brick bounds -> GBuffer A-D -> LPV inject/propagate -> deferred shade ->
+  TAA -> bloom -> post. Debug outputs must remain reproducible.
 - The shader must parse under `naga`; `cargo test -p dreams-poc-renderer` enforces this.
 - Outputs are deterministic for a given resolution and adapter; do not add frame-time
   dependence unless a test pins it.
-- Keep the baseline honest: `docs/poc.png` is our renderer, not a Dreams screenshot.
+- Keep the PoC honest: files under `renders/` are our renderer, not Dreams screenshots;
+  the reconstruction is approximate and its limits are listed in `RENDERER.md`.
 
 ## Open questions
 

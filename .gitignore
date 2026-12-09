@@ -37,3 +37,4 @@
 *.ppm
 *.png
 !docs/*.png
+!renders/*.png

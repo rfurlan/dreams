@@ -174,16 +174,17 @@ under `data/dev_levels` are development levels, not renderer code.
 
 ## 6. PoC status
 
-`crates/poc-renderer` is a deliberately small headless WGPU compute raymarcher:
+`crates/poc-renderer` is a headless multi-pass WGPU deferred renderer:
 
-- one compute pass, 8×8 workgroups;
-- SDF scene with sphere, torus, box, ground;
-- soft shadows, rim light, ACES tone mapping;
-- PNG readback (`docs/poc.png`).
+- conservative brick distance grid over an SDF/CSG scene;
+- GBuffer A (albedo/material), B (normal/roughness), C (world/depth), D (emissive/AO);
+- LPV inject + 12 propagation iterations with trilinear lookup;
+- SDF sun shadow, local shadowed light, 5-direction sky visibility;
+- TAA history, bloom, ACES/contrast/saturation/vignette/grain;
+- PNG readback (`renders/2026-12-08_2124_multipass-deferred.png`) and debug views (`--debug 1..7`).
 
-It is **not** a Dreams reconstruction. It exists to validate the Rust/WGPU/headless loop
-and to provide a place to swap in recovered brick/G-buffer stages. The next milestone is a
-bricked voxel SDF renderer, followed by a multi-slice G-buffer and LPV pass.
+It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
+[`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.
 
 ## 7. Ghidra analysis
 
