@@ -472,3 +472,17 @@ yet resolved. The current per-mesh local-bounds UV mapping is therefore an asset
 approximation, not a shader-confirmed transform. `psb-dis` rejects this record's
 OrbShdr metadata with an unsupported compiler type, so the interface-to-export table
 needs further recovery.
+
+### 9.10 OrbShdr attribute mapping (2026-12-09)
+`scripts/ghidra/orbshdr.py` now bounds record 240's post-OrbShdr metadata:
+- 10 packed 16-byte attribute entries at `0xAB8`
+- interface string table at `0xB60`
+- entry 5 decodes to `type=3`, `semantic=0x24`, `semantic_index=4`,
+  `export_index=4`
+- with the interface order `m_MotionVectorDelta`, `m_PosBS`,
+  `m_CentreAndHeightBS`, `m_UVSlice`, ... this maps `VS.m_UVSlice` to GCN
+  `exp param4`.
+
+The code export is `param4 = (v0, v1, v2, v14)`, consistent with a three-component
+UV+slice semantic. The packed HSMB attribute/register decode and pixel validation remain
+open; the parser records this as an inference, not a validated transform.
