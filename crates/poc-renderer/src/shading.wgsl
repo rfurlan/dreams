@@ -4,7 +4,8 @@
 @group(0) @binding(4) var<storage, read> gbuf_d: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> lpv: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read> fleck_pixels: array<vec4<f32>>;
-@group(0) @binding(7) var<storage, read_write> colour_out: array<vec4<f32>>;
+@group(0) @binding(7) var<storage, read> fleck_aux: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read_write> colour_out: array<vec4<f32>>;
 
 fn lpv_index3(p: vec3<i32>) -> u32 {
     let x = clamp(p.x, 0, i32(LPV_DIM.x) - 1);
@@ -87,8 +88,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fleck_row = u32(params.fx.y);
     if (fleck_row > 0u) {
         let f = fleck_pixels[gid.y * fleck_row + gid.x];
-        if (f.a > 0.05) {
-            albedo = mix(albedo, f.rgb, clamp(f.a * params.fleck.x, 0.0, 1.0));
+        let aux = fleck_aux[gid.y * fleck_row + gid.x];
+        let z_valid = select(1.0 - smoothstep(0.05, 0.65, abs(aux.x - c.w)), 1.0, aux.x <= 0.0);
+        let valid = f.a * z_valid;
+        if (valid > 0.05) {
+            albedo = mix(albedo, f.rgb, clamp(valid * params.fleck.x, 0.0, 1.0));
         }
     }
     let rough = b.w;

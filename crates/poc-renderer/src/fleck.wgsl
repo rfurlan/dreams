@@ -14,6 +14,12 @@ struct FleckOut {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec3<f32>,
     @location(2) seed: f32,
+    @location(3) distance: f32,
+};
+
+struct FleckFragOut {
+    @location(0) colour: vec4<f32>,
+    @location(1) aux: vec4<f32>,
 };
 
 fn hash12(p: vec2<f32>) -> f32 {
@@ -57,11 +63,12 @@ fn vs(
     out.uv = c * 0.5 + vec2<f32>(0.5);
     out.color = color;
     out.seed = seed;
+    out.distance = length(world - params.cam.xyz);
     return out;
 }
 
 @fragment
-fn fs(in: FleckOut) -> @location(0) vec4<f32> {
+fn fs(in: FleckOut) -> FleckFragOut {
     let r = length(in.uv - vec2<f32>(0.5));
     let edge = smoothstep(0.5, 0.18, r);
     let tile = u32(in.seed * 15.999);
@@ -72,5 +79,8 @@ fn fs(in: FleckOut) -> @location(0) vec4<f32> {
     if (alpha < 0.14 + 0.40 * d) {
         discard;
     }
-    return vec4<f32>(in.color, 1.0);
+    var out: FleckFragOut;
+ out.colour = vec4<f32>(in.color, 1.0);
+ out.aux = vec4<f32>(in.distance, 1.0, 0.0, 0.0);
+ return out;
 }

@@ -38,6 +38,25 @@ Confirmed anchors (see `docs/pipeline-map.md`):
 - `Shading` (`FUN_0133f440`, `FUN_01341210`) writes GBuffer A/B/C/D.
 - `TAA`, `Post`, `bokeh_bloom`, `motion_blur`, and VR layers are separate stages.
 
+### Brushstroke / Fleck pass map (Ghidra)
+
+- `FUN_012ea5d0` is the main brushstroke pass called by `FUN_00c19f60`. Ordered calls:
+  `BrushstrokeMesh` (VS/PS) -> `BrushstrokeMeshAlphaFromZ` (conditional alternate)
+  -> `BrushstrokeMeshOverdraw` -> `BrushstrokeCopyStats`.
+- `FUN_0132c620` is the prelit/portal brushstroke path:
+  `BrushstrokePreLitMesh` (VS/PS) plus portal-effect functions.
+- Pipeline setup functions: `FUN_012e7d10` (AlphaFromZ), `FUN_012e7970` (Mesh),
+  `FUN_012e75d0` (Mesh VS), `FUN_012e80c0` (Overdraw), `FUN_012e58c0` (CopyStats).
+- Thing properties: `FleckMix`, `FleckMixValidBitfield`, `BrushstrokeProjSize`,
+  `BrushstrokeSizeBoost`, `BrushstrokeRuffle`, `BrushstrokeStretch`, `BrushstrokeBalloon`.
+- Resources: `Brushstroke_Pixels`, `Brushstroke_PreLitColour`, `Brushstroke_RasterZ`,
+  `Brushstroke_OverdrawCounter`.
+
+PoC mapping: `--fleck-mix` = FleckMix; `--fleck-proj/--fleck-size` correspond to
+ProjSize/SizeBoost; the Fleck auxiliary distance target now provides a Z-valid bitfield
+for FleckMix (an AlphaFromZ-style gate). Overdraw and prelit-color behavior remain next.
+
+
 ## 2. PoC architecture
 
 Headless WGPU 31. Working data lives in storage buffers indexed by pixel or 3D cell; the
@@ -104,12 +123,31 @@ trace; the Fleck layer is a surface-detail approximation, not the shipped Hilber
 surface sampler. This is not binary, asset, or pixel-format fidelity: the scene is
 synthetic and exact GBuffer/Hull encodings remain unknown.
 
+### Source-module coverage
+
+`renderer_functions.csv` attributes functions to 8 `src/gfx` modules and 55 files:
+| Module | Functions | PoC status |
+|---|---:|---|
+| `src/gfx/draw` | 238 | Most feature families implemented or proxied; bokeh_render, selection, sticker, wipe, video-imposter and pixel-check still missing |
+| `src/gfx/csg` | 77 | Brick bounds, SDF/CSG and voxel cube proxy; exact Bricker2/chunk/sweep encodings not |
+| `src/gfx/driver` | 12 | Frame graph/context mapped; not replicated |
+| `src/gfx/collision` | 8 | SDF scene queries only; collision system not |
+| `src/gfx/sampling` | 6 | Fleck sampling and brush-atlas proxy |
+| `src/gfx/sprite` | 6 | UI/overlay proxy, not sprite compute path |
+| `src/gfx/vr` | 6 | Split-screen stereo proxy, not VR layers |
+| `src/gfx/algorithms` | 4 | Noise/mips approximated by bloom/atlas |
+
+All eight modules and 55 source files are inventoried. The core opaque/deferred path
+(CSG -> Fleck/Brushstroke -> GBuffer A-D -> LPV/shadows -> SSR/glass/portal -> TAA ->
+bloom/post) has feature-level PoC coverage; per-shader and per-format fidelity is not
+claimed.
+
 ## 3. Scene
 
 The complex gallery scene exercises the full PoC: a patterned ground, central SDF/CSG
 sculpture on a pedestal, brushstroke ribbons, emissive splats, floating orbs, an animated
 orb, a screen-space refracting glass sphere, a mirror sphere, a portal gate ring, and
-background columns. The CPU surface sampler produces ~21,000 Flecks at 0.08 world
+background columns. The CPU surface sampler produces ~29.8k Flecks at 0.065 world
 spacing, sorted by brick + space-filling order (a Morton/Hilbert proxy); each becomes
 an instanced brush quad sampling a procedural 4x4 brush atlas. Scene SDFs exist in Rust
 (brick/Fleck builds) and WGSL (tracing/material lookup).
@@ -159,6 +197,7 @@ Options:
 - Resolved Fleck result: `renders/2026-12-09_1538_fleck-fixed-ui.png`, 1280x720, 16 TAA
   frames, NVIDIA RTX 2070 Vulkan.
 - Corrected isolated layer: `renders/2026-12-09_1538_fleck-fixed-layer.png`.
+- Z-valid Fleck final: `renders/2026-12-09_1603_fleck-zvalid-ui.png`.
 - Photo preset: `renders/2026-12-09_0512_fleck-photo.png`.
 - Hull-equivalent voxel cube layer: `renders/2026-12-09_0517_voxel-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
@@ -176,8 +215,8 @@ Options:
 
 - Flecks are sampled on a regular SDF grid, then sorted by brick + Morton order; this is
   not the game's SVO/Hilbert surface sampler.
-- The alpha/coverage path still uses brush-texture discard rather than the game's
-  `BrushstrokeMeshAlphaFromZ` / overdraw/prelit path; expected future fidelity work.
+- The new Z-validity gate approximates `BrushstrokeMeshAlphaFromZ`/`FleckMixValidBitfield`;
+  `BrushstrokeMeshOverdraw` and `BrushstrokePreLitMesh` are not implemented yet.
 - The brush atlas is procedural (4x4 patterns), not the artist-authored fleck atlas;
   alpha coverage uses stochastic discard, not MSAA alpha-to-coverage.
 - Structural geometry is still SDF-raymarched; the shipped cube/brick object-order path
@@ -211,4 +250,6 @@ Options:
   added isolated Fleck debug output. The structural pass remains a PoC trace. Added a
   procedural 4x4 brush atlas, brick/Morton ordering, photo preset, stereo proxy and
   an optional object-order voxel cube layer. Fixed the Fleck row-stride indexing bug;
-  the resolved image now shows the brush layer. Next: alpha-from-Z/overdraw/prelit.
+  the resolved image now shows the brush layer. Added a Z-distance auxiliary target and
+  FleckMix valid gate from the `BrushstrokeMeshAlphaFromZ`/`FleckMixValidBitfield` path;
+  overdraw and prelit remain next.

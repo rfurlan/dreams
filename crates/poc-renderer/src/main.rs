@@ -526,8 +526,11 @@ struct Renderer {
     voxel_count: u32,
     fleck_color: wgpu::Texture,
     fleck_color_view: wgpu::TextureView,
+    fleck_aux: wgpu::Texture,
+    fleck_aux_view: wgpu::TextureView,
     fleck_depth_view: wgpu::TextureView,
     fleck_pixels: wgpu::Buffer,
+    fleck_aux_pixels: wgpu::Buffer,
     fleck_row_bytes: u32,
     ui_pipeline: wgpu::ComputePipeline,
     ui_bg: wgpu::BindGroup,
@@ -648,11 +651,18 @@ fn fleck_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba32Float,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+            ],
             compilation_options: Default::default(),
         }),
         multiview_mask: None,
@@ -743,11 +753,18 @@ fn voxel_render_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba32Float,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba32Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+            ],
             compilation_options: Default::default(),
         }),
         multiview_mask: None,
@@ -814,6 +831,22 @@ impl Renderer {
             texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
         });
         let fleck_color_view = fleck_color.create_view(&Default::default());
+        let fleck_aux = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fleck_aux"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let fleck_aux_view = fleck_aux.create_view(&Default::default());
         let fleck_depth = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fleck_depth"),
             size: wgpu::Extent3d {
@@ -881,6 +914,11 @@ impl Renderer {
         let fleck_pixels = storage_buffer(
             &device,
             "fleck_pixels",
+            fleck_row_bytes as u64 * height as u64,
+        );
+        let fleck_aux_pixels = storage_buffer(
+            &device,
+            "fleck_aux_pixels",
             fleck_row_bytes as u64 * height as u64,
         );
         let fleck_pipeline = fleck_render_pipeline(&device);
@@ -1032,6 +1070,7 @@ impl Renderer {
                 &gbuf_d,
                 &lpv_a,
                 &fleck_pixels,
+                &fleck_aux_pixels,
                 &colour,
             ],
         );
@@ -1047,6 +1086,7 @@ impl Renderer {
                 &gbuf_d,
                 &lpv_a,
                 &fleck_pixels,
+                &fleck_aux_pixels,
                 &colour,
             ],
         );
@@ -1241,8 +1281,11 @@ impl Renderer {
             voxel_count,
             fleck_color,
             fleck_color_view,
+            fleck_aux,
+            fleck_aux_view,
             fleck_depth_view,
             fleck_pixels,
+            fleck_aux_pixels,
             fleck_row_bytes,
             ui_pipeline,
             ui_bg,
@@ -1399,15 +1442,26 @@ impl Renderer {
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("flecks"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.fleck_color_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &self.fleck_color_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &self.fleck_aux_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        }),
+                    ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.fleck_depth_view,
                         depth_ops: Some(wgpu::Operations {
@@ -1441,6 +1495,27 @@ impl Renderer {
                 },
                 wgpu::TexelCopyBufferInfo {
                     buffer: &self.fleck_pixels,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(self.fleck_row_bytes),
+                        rows_per_image: Some(self.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.width,
+                    height: self.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.fleck_aux,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &self.fleck_aux_pixels,
                     layout: wgpu::TexelCopyBufferLayout {
                         offset: 0,
                         bytes_per_row: Some(self.fleck_row_bytes),

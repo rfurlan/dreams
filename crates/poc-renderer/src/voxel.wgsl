@@ -45,7 +45,15 @@ fn vs(in: VIn, @builtin(vertex_index) vi: u32) -> VOut {
     return out;
 }
 
+struct VoxelFragOut {
+    @location(0) colour: vec4<f32>,
+    @location(1) aux: vec4<f32>,
+};
+
 @fragment
-fn fs(in: VOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(in.color * in.shade, 1.0);
+fn fs(in: VOut) -> VoxelFragOut {
+    var out: VoxelFragOut;
+    out.colour = vec4<f32>(in.color * in.shade, 1.0);
+    out.aux = vec4<f32>(0.0);
+    return out;
 }

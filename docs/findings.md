@@ -183,7 +183,7 @@ under `data/dev_levels` are development levels, not renderer code.
 - SSR, depth-based DOF, motion blur, screen-space glass refraction;
 - portal camera/composite and UI/alpha overlay;
 - TAA history, two-scale bloom, ACES/contrast/saturation/vignette/grain;
-- PNG readback (`renders/2026-12-09_0512_fleck-photo.png`) and debug views (`--debug 1..8`).
+- PNG readback (`renders/2026-12-09_1603_fleck-zvalid-ui.png`) and debug views (`--debug 1..8`).
 
 It is a **pipeline-level** PoC, not a binary-compatible Dreams renderer; see
 [`../RENDERER.md`](../RENDERER.md) for the stage mapping and simplifications.
@@ -238,6 +238,15 @@ Key anchors (full map in [`pipeline-map.md`](pipeline-map.md)):
 
 `GfxID_*` names have no direct code xrefs in this binary (they appear in a debug/name table); the
 ordered call graph plus `src/gfx/*` path anchors is the reliable mapping method.
+
+### Brushstroke/Fleck call order
+
+Ghidra shows `FUN_012ea5d0` as the main brushstroke pass and `FUN_0132c620` as the
+prelit/portal path. The ordered calls establish `BrushstrokeMesh` -> optional
+`BrushstrokeMeshAlphaFromZ` -> `BrushstrokeMeshOverdraw` -> `BrushstrokeCopyStats`,
+with `BrushstrokePreLitMesh` on the prelit path. The PoC now maps FleckMix/ProjSize/
+SizeBoost and adds a Fleck auxiliary distance target for a Z-valid bitfield; overdraw
+and prelit color remain.
 
 ## 8. Next experiments
 
