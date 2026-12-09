@@ -16,6 +16,10 @@ fn every_wgsl_module_parses() {
         ("bloom", include_str!("../src/shaders/bloom.wgsl")),
         ("post", include_str!("../src/shaders/post.wgsl")),
         ("deferred", include_str!("../src/shaders/deferred.wgsl")),
+        (
+            "sdf_gbuffer",
+            include_str!("../src/shaders/sdf_gbuffer.wgsl"),
+        ),
     ];
     for (name, source) in modules {
         let source = if name == "bloom" {

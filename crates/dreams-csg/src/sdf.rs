@@ -313,6 +313,21 @@ mod tests {
     }
 
     #[test]
+    fn edit_offset_translates_the_field_and_bounds() {
+        let sdf = EditList::new(vec![Edit {
+            op: SdfOp::Union,
+            primitive: SdfPrimitive::Sphere { radius: 1.0 },
+            offset: [2.0, 0.0, 0.0],
+            material: 1,
+        }]);
+        assert!((sdf.distance([2.0, 0.0, 0.0]) + 1.0).abs() < 1.0e-4);
+        assert!((sdf.distance([3.0, 0.0, 0.0])).abs() < 1.0e-4);
+        let bounds = sdf.bounds().expect("bounds");
+        assert!((bounds.min[0] - 1.0).abs() < 1.0e-4);
+        assert!((bounds.max[0] - 3.0).abs() < 1.0e-4);
+    }
+
+    #[test]
     fn normal_points_outward_on_sphere() {
         let sdf = sphere(1.0);
         let normal = sdf.normal([1.0, 0.0, 0.0], 1.0e-3);

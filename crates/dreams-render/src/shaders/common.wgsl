@@ -1,9 +1,12 @@
 struct Camera {
     view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
     eye: vec4<f32>,
     sun: vec4<f32>,
     params: vec4<f32>, // exposure, bloom, fleck_mix, debug
     misc: vec4<f32>,   // atlas_layers, reserved, reserved, reserved
+    volume_min: vec4<f32>,
+    volume_max: vec4<f32>,
 };
 
 fn aces_tonemap(x: vec3<f32>) -> vec3<f32> {

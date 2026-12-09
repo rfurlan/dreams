@@ -12,7 +12,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
-use dreams_csg::Fleck;
+use dreams_csg::{Aabb, EditList, Fleck};
 
 use crate::scene::{AtlasData, Camera, LoadedScene, Scene};
 
@@ -22,6 +22,7 @@ const FLECK: &str = include_str!("shaders/fleck.wgsl");
 const BLOOM: &str = include_str!("shaders/bloom.wgsl");
 const POST: &str = include_str!("shaders/post.wgsl");
 const DEFERRED: &str = include_str!("shaders/deferred.wgsl");
+const SDF_GBUFFER: &str = include_str!("shaders/sdf_gbuffer.wgsl");
 
 #[derive(Clone, Copy, Debug)]
 pub struct RenderSettings {
@@ -114,10 +115,13 @@ pub fn render_loaded(scene: &LoadedScene, settings: RenderSettings) -> Result<Im
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
+    inv_view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
     sun: [f32; 4],
     params: [f32; 4],
     misc: [f32; 4],
+    volume_min: [f32; 4],
+    volume_max: [f32; 4],
 }
 
 #[repr(C)]
@@ -154,6 +158,10 @@ struct Frame {
     hull_pipeline: wgpu::RenderPipeline,
     hull_vertices: wgpu::Buffer,
     hull_count: u32,
+    _volume_texture: wgpu::Texture,
+    volume_view: wgpu::TextureView,
+    sdf_gbuffer_pipeline: wgpu::RenderPipeline,
+    volume_bind_group: wgpu::BindGroup,
     fleck_pipeline: wgpu::RenderPipeline,
     fleck_bind_group: wgpu::BindGroup,
     fleck_storage: wgpu::Buffer,
@@ -197,6 +205,7 @@ impl Frame {
             settings,
             scene.atlas.as_ref(),
             max_array_layers,
+            scene.tree.config.bounds,
         );
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("camera"),
@@ -515,6 +524,131 @@ impl Frame {
                     blend: None,
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let volume_resolution = 128u32;
+        let volume_data = build_sdf_volume(
+            &scene.edit_list,
+            scene.tree.config.bounds,
+            volume_resolution,
+        );
+        let volume_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sdf_volume"),
+            size: wgpu::Extent3d {
+                width: volume_resolution,
+                height: volume_resolution,
+                depth_or_array_layers: volume_resolution,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D3),
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &volume_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(&volume_data),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(volume_resolution * 16),
+                rows_per_image: Some(volume_resolution),
+            },
+            wgpu::Extent3d {
+                width: volume_resolution,
+                height: volume_resolution,
+                depth_or_array_layers: volume_resolution,
+            },
+        );
+        let volume_view = volume_texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("sdf_volume_view"),
+            format: None,
+            dimension: Some(wgpu::TextureViewDimension::D3),
+            usage: None,
+            aspect: wgpu::TextureAspect::All,
+            base_mip_level: 0,
+            mip_level_count: None,
+            base_array_layer: 0,
+            array_layer_count: None,
+            swizzle: Default::default(),
+        });
+        let volume_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("volume_layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let volume_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("volume_bind_group"),
+            layout: &volume_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&volume_view),
+            }],
+        });
+        let sdf_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sdf_gbuffer"),
+            source: wgpu::ShaderSource::Wgsl(program(&[COMMON, SDF_GBUFFER]).into()),
+        });
+        let sdf_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sdf_gbuffer_layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&volume_layout)],
+            immediate_size: 0,
+        });
+        let sdf_gbuffer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sdf_gbuffer_pipeline"),
+            layout: Some(&sdf_layout),
+            vertex: wgpu::VertexState {
+                module: &sdf_shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &sdf_shader,
+                entry_point: Some("fs"),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba16Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState::default(),
@@ -864,6 +998,10 @@ impl Frame {
             hull_pipeline,
             hull_vertices: hull_buffer,
             hull_count,
+            _volume_texture: volume_texture,
+            volume_view,
+            sdf_gbuffer_pipeline,
+            volume_bind_group,
             fleck_pipeline,
             fleck_bind_group,
             fleck_storage,
@@ -904,7 +1042,7 @@ impl Frame {
         });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("hull_gbuffer"),
+                label: Some("sdf_gbuffer"),
                 color_attachments: &[
                     Some(wgpu::RenderPassColorAttachment {
                         view: &self.gbuffer_albedo_view,
@@ -963,24 +1101,15 @@ impl Frame {
                         },
                     }),
                 ],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
+                depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            pass.set_pipeline(&self.sdf_gbuffer_pipeline);
             pass.set_bind_group(0, &self.camera_bind_group, &[]);
-            if self.hull_count > 0 {
-                pass.set_pipeline(&self.hull_pipeline);
-                pass.set_vertex_buffer(0, self.hull_vertices.slice(..));
-                pass.draw(0..self.hull_count, 0..1);
-            }
+            pass.set_bind_group(1, &self.volume_bind_group, &[]);
+            pass.draw(0..3, 0..1);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1019,7 +1148,7 @@ impl Frame {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
                     depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
                     }),
                     stencil_ops: None,
@@ -1140,6 +1269,7 @@ fn camera_uniform(
     settings: RenderSettings,
     atlas: Option<&AtlasData>,
     max_array_layers: u32,
+    bounds: Aabb,
 ) -> CameraUniform {
     let proj = Mat4::perspective_rh(
         camera.fov_y,
@@ -1152,8 +1282,10 @@ fn camera_uniform(
         Vec3::from_array(camera.target),
         Vec3::Y,
     );
+    let view_proj = proj * view;
     CameraUniform {
-        view_proj: (proj * view).to_cols_array_2d(),
+        view_proj: view_proj.to_cols_array_2d(),
+        inv_view_proj: view_proj.inverse().to_cols_array_2d(),
         eye: [
             camera.position[0],
             camera.position[1],
@@ -1175,7 +1307,33 @@ fn camera_uniform(
             0.0,
             0.0,
         ],
+        volume_min: [bounds.min[0], bounds.min[1], bounds.min[2], 1.0],
+        volume_max: [bounds.max[0], bounds.max[1], bounds.max[2], 1.0],
     }
+}
+
+fn build_sdf_volume(edit_list: &EditList, bounds: Aabb, resolution: u32) -> Vec<[f32; 4]> {
+    let size = bounds.size();
+    let step = [
+        size[0] / resolution as f32,
+        size[1] / resolution as f32,
+        size[2] / resolution as f32,
+    ];
+    let mut data = Vec::with_capacity((resolution * resolution * resolution) as usize);
+    for z in 0..resolution {
+        for y in 0..resolution {
+            for x in 0..resolution {
+                let p = [
+                    bounds.min[0] + (x as f32 + 0.5) * step[0],
+                    bounds.min[1] + (y as f32 + 0.5) * step[1],
+                    bounds.min[2] + (z as f32 + 0.5) * step[2],
+                ];
+                let sample = edit_list.sample(p);
+                data.push([sample.distance, sample.material as f32, 0.0, 1.0]);
+            }
+        }
+    }
+    data
 }
 
 fn create_atlas(

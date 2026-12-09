@@ -46,7 +46,7 @@ Confirmed anchors:
 |---|---|
 | `crates/dreams-formats` | GNF, HSMB, unimesh, `dd.shaders`, level container; typed errors and inspection JSON |
 | `crates/dreams-csg` | SDF primitives/edit list, Bricker2 bricks, Hull cubes, Hilbert Fleck sampling |
-| `crates/dreams-render` | Headless WGPU frame graph: Hull/GBuffer, Fleck coverage, LPV, deferred shade, TAA, bloom, post |
+| `crates/dreams-render` | Headless WGPU frame graph: trilinear SDF-volume GBuffer, deferred shade, Fleck splats, bloom, post |
 | `crates/dreams-cli` | `inspect`, `dump-texture`, `dump-shaders`, `render` |
 
 Assets are loaded through `DREAMS_ASSET_ROOT` for authored scene fixtures. No game
@@ -57,12 +57,12 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | Pass | Port target | Evidence |
 |---|---|---|
 | Bricker2 blocks | CPU `Bricker2::build`, named recovered stages | `FUN_0126f740` |
-| Hull cubes / RasterZ | `Hull::emit` + GPU cube raster / CPU reference | `FUN_012f80d0`, `FUN_012f7590` |
+| Hull cubes / RasterZ | `Hull::emit` CPU reference; default WGPU structure is a trilinear SDF-volume raymarch | `FUN_012f80d0`, `FUN_012f7590` |
 | Fleck samples | Hilbert-ordered samples from brick surface cells | INTEL + brushstroke strings |
 | Fleck splats | Instanced brush quads, real GNF alpha array | `FUN_012ea5d0` |
 | AlphaFromZ / overdraw | `FleckMix` uniform + facing/alpha gate; full overdraw history still open | `FUN_012e7d10`, `FUN_012e80c0` |
 | Prelit | parameterized color path; exact `BrushstrokePreLitMesh` ordering open | `FUN_012e8470`, `FUN_012e8820` |
-| GBuffer A-D | Hull MRT albedo/normal/world/aux at half-float precision | `FUN_0133f440` |
+| GBuffer A-D | SDF-volume raymarch MRT albedo/normal/world/aux at half-float precision | `FUN_0133f440` |
 | LPV | not yet ported | `FUN_013015c0` |
 | Deferred shading | sun + ambient + rim from GBuffer A-D | `FUN_01341210` |
 | TAA / bloom / post | bloom compute + ACES/gamma post; TAA not yet ported | pipeline map |
@@ -77,9 +77,9 @@ asset is committed. `scripts/verify-port.sh` is the release gate.
 | unimesh | header only | 31 parse; section/vertex semantics unresolved |
 | `dd.shaders` | table only | 604 slots / 557 non-empty / 145 `OrbShdr`; 1472 name candidates, 0 hash matches |
 | CSG/SDF | implemented CPU | authored scene schema; real UGC reader blocked |
-| Bricker2/Hull | implemented CPU | recovered stage names, conservative bounds, 16x8x16 default |
+| Bricker2/Hull | implemented CPU reference | recovered stage names, conservative bounds, 16x8x16 default |
 | Fleck renderer | implemented WGPU | real atlas + HSMB table; HSMB geometry and exact alpha-from-Z remain approximate |
-| Frame graph | implemented partial | Hull GBuffer A-D -> deferred -> Fleck -> bloom -> post; no LPV/TAA/motion |
+| Frame graph | implemented partial | 128³ trilinear SDF raymarch -> GBuffer A-D -> deferred -> Fleck -> bloom -> post; no LPV/TAA/motion |
 | Golden tests | implemented | 512x288 Fleck golden MAE <= 2 |
 
 ## Verification
@@ -104,7 +104,8 @@ New renders are written to `renders/port/YYYY-MM-DD_HHMM_<slug>.png`.
   vertices, local indices and validated table bounds.
 - Shader name-to-`dd.shaders` hash mapping is unsolved; hash/offset records remain usable.
 - Dreams is a hybrid renderer, not a pure raymarcher. The port targets Hull cubes plus
-  Fleck brush quads and keeps the SDF path only as a CPU reference.
+  Fleck brush quads; the default structural path is a trilinear SDF-volume raymarch, with
+  Hull cubes retained as a CPU reference.
 - Exact GBuffer channel packing, LPV grid resolution, TAA history, shadow layouts,
   stereo/multi-slice scheduling, and VR layers remain open.
 - Glass, portal, DOF, motion blur, UI and transition are downstream of the current core

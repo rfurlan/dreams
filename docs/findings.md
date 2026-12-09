@@ -329,3 +329,13 @@ The asset xrefs CSV contains the two `/app0/data/splats/brushstroke_*` paths and
 `brushstroke_icon_texture.gnf` UI path. The plan's “five brushstroke paths” expectation
 is falsified: the binary has two splat paths plus one UI path. `csg_order.csv` and the
 manifest with input/output hashes are under `work/ghidra/out/` (ignored).
+
+
+### Structural path correction (2026-12-09)
+
+The first port pass rendered Bricker2 surface cells as full Hull cubes, which made the
+POC gallery visibly blocky and occluded the Fleck layer. The active structural path now
+builds a 128³ RGBA32F SDF volume from the ordered edit list on the CPU, uploads it as a
+3D texture, and ray-marches it with trilinear distance sampling into GBuffer A-D. Hull
+cubes remain a CPU reference and are no longer the default WGPU structure. The POC camera
+uses the recovered tangent FOV (`0.85`) expressed as `fov_y = 2*atan(0.85) ≈ 1.408` rad.

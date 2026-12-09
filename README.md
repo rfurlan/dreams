@@ -14,13 +14,14 @@ code, tests, notes and tooling bootstrap files are published here.
 | SELF → ELF | Working: `ps4_unself` on `eboot.bin` / `.prx` |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Evidence archive | [`docs/findings.md`](docs/findings.md) |
-| Renderer port | GBuffer A-D + deferred shading + Hilbert Fleck layer + bloom/post in `dreams-render`; LPV/TAA and the UGC reader remain open |
+| Renderer port | Trilinear SDF-volume raymarch + GBuffer A-D + deferred shading + Hilbert Fleck layer + bloom/post; LPV/TAA and the UGC reader remain open |
 | Living model | [`RENDERER.md`](RENDERER.md) |
 | Archived synthetic PoC | Tag `poc-renderer-v1`, source under [`archive/`](archive/) |
 
 The active work is a port, not an art-direction exercise. GNF/HSMB tables, CSG edits,
 Bricker2/Hull cubes, the Hilbert Fleck sampler and the WGPU GBuffer/deferred/bloom/post
-path are implemented. LPV, TAA, the real UGC edit list, HSMB vertex semantics and the
+path are implemented, with the structural pass now using a trilinear SDF volume rather
+than Hull cube proxies. LPV, TAA, the real UGC edit list, HSMB vertex semantics and the
 shader-name hash map remain open; the port falls back to explicitly labelled authored
 scenes where the real container is unresolved.
 
