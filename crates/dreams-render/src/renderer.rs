@@ -25,6 +25,7 @@ const DEFERRED: &str = include_str!("shaders/deferred.wgsl");
 const SDF_GBUFFER: &str = include_str!("shaders/sdf_gbuffer.wgsl");
 const SSR: &str = include_str!("shaders/ssr.wgsl");
 const POSTFX: &str = include_str!("shaders/postfx.wgsl");
+const TAA: &str = include_str!("shaders/taa.wgsl");
 
 #[derive(Clone, Copy, Debug)]
 pub struct RenderSettings {
@@ -117,21 +118,21 @@ pub fn render_loaded(scene: &LoadedScene, settings: RenderSettings) -> Result<Im
     }))?;
     let frame = Frame::new(&device, &queue, scene, settings)?;
     let has_path = frame.camera_path.is_some();
-    let first_frame = if has_path {
-        settings.frames.saturating_sub(1)
-    } else {
-        0
-    };
-    let frame_count = if has_path { 1 } else { settings.frames };
+    if has_path {
+        let mut last = None;
+        for frame_index in 0..settings.frames {
+            last = Some(frame.render(&device, &queue, settings, frame_index)?);
+        }
+        return Ok(last.expect("at least one frame"));
+    }
     let mut accumulator = vec![0u64; settings.width as usize * settings.height as usize * 4];
-    for offset in 0..frame_count {
-        let frame_index = first_frame + offset;
+    for frame_index in 0..settings.frames {
         let image = frame.render(&device, &queue, settings, frame_index)?;
         for (sum, value) in accumulator.iter_mut().zip(image.pixels.iter()) {
             *sum += *value as u64;
         }
     }
-    let count = frame_count as u64;
+    let count = settings.frames as u64;
     let pixels = accumulator
         .into_iter()
         .map(|sum| ((sum + count / 2) / count) as u8)
@@ -226,6 +227,12 @@ struct Frame {
     postfx_view: wgpu::TextureView,
     postfx_pipeline: wgpu::RenderPipeline,
     postfx_bind_group: wgpu::BindGroup,
+    _taa_history: wgpu::Texture,
+    taa_history_view: wgpu::TextureView,
+    _taa_color: wgpu::Texture,
+    taa_view: wgpu::TextureView,
+    taa_pipeline: wgpu::RenderPipeline,
+    taa_bind_group: wgpu::BindGroup,
     depth_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     bloom_pipeline: wgpu::ComputePipeline,
@@ -941,6 +948,148 @@ impl Frame {
             cache: None,
         });
 
+        let taa_history = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("taa_history"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let taa_history_view = taa_history.create_view(&Default::default());
+        let zero_history = vec![0u8; width as usize * height as usize * 4];
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &taa_history,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &zero_history,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let taa_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("taa_color"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let taa_view = taa_color.create_view(&Default::default());
+        let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("taa_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let taa_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("taa_bind_group"),
+            layout: &taa_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&postfx_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&taa_history_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_world_view),
+                },
+            ],
+        });
+        let taa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("taa"),
+            source: wgpu::ShaderSource::Wgsl(program(&[COMMON, TAA]).into()),
+        });
+        let taa_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("taa_pipeline_layout"),
+            bind_group_layouts: &[Some(&taa_layout), Some(&camera_layout)],
+            immediate_size: 0,
+        });
+        let taa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("taa_pipeline"),
+            layout: Some(&taa_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &taa_shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &taa_shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let atlas_layers = scene
             .atlas
             .as_ref()
@@ -1134,7 +1283,7 @@ impl Frame {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&postfx_view),
+                    resource: wgpu::BindingResource::TextureView(&taa_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -1226,7 +1375,7 @@ impl Frame {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&postfx_view),
+                    resource: wgpu::BindingResource::TextureView(&taa_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -1315,6 +1464,12 @@ impl Frame {
             postfx_view,
             postfx_pipeline,
             postfx_bind_group,
+            _taa_history: taa_history,
+            taa_history_view,
+            _taa_color: taa_color,
+            taa_view,
+            taa_pipeline,
+            taa_bind_group,
             depth_view,
             sampler,
             bloom_pipeline,
@@ -1521,6 +1676,47 @@ impl Frame {
             pass.draw(0..3, 0..1);
         }
         {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("taa"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.taa_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.taa_pipeline);
+            pass.set_bind_group(0, &self.taa_bind_group, &[]);
+            pass.set_bind_group(1, &self.camera_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self._taa_color,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &self._taa_history,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("bloom"),
                 timestamp_writes: None,
@@ -1666,7 +1862,12 @@ fn camera_uniform(
             settings.fleck_mix,
             settings.debug as f32,
         ],
-        misc: [layer_count as f32, 0.0, frame as f32, 0.0],
+        misc: [
+            layer_count as f32,
+            0.0,
+            frame as f32,
+            if frame == 0 { 0.0 } else { 1.0 },
+        ],
         focus: [
             settings.focus.max(0.1),
             settings.dof.max(0.0),

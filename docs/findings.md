@@ -399,3 +399,12 @@ The port aggregates steps 1-3 into a camera-reprojected directional blur and ste
 reimplementation: motion tiles, object motion and reflection history are still open.
 The POC camera path is 16 frames of the archived orbit; the final frame is rendered
 without unprojected temporal accumulation, because the port does not yet have TAA history.
+
+### 9.3 TAA history (2026-12-09)
+The main-renderer call order places TAA at `FUN_0137d1a0` / `FUN_0137d540`
+(`src/gfx/draw/taa.cpp`) after FocusBlur and before bloom/post. The archived POC's TAA
+shader used a motion buffer, a 3x3 history clamp and a 0.86 history blend. The port now
+uses the current/previous view-projection to reproject the world position, clamps history
+to the current 3x3 neighbourhood and copies the resolved frame into the history texture.
+Subpixel jitter, object-motion vectors and the recovered disocclusion history layout are
+still `unverified — confirm first`.
