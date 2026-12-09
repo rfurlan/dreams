@@ -15,11 +15,11 @@ Only original code, notes, and tooling bootstrap files are published here.
 | Static renderer inventory | 380 `GfxID_*` resources, 549 PSSL shader names, 54 `src/gfx` paths |
 | Ghidra pipeline map | Main renderer + ordered stage anchors in [`docs/pipeline-map.md`](docs/pipeline-map.md) |
 | Renderer architecture | Evidence in [`docs/findings.md`](docs/findings.md) |
-| WGPU proof of concept | Hybrid SDF/brick structure + textured Fleck splats + optional voxel cube layer, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
+| WGPU proof of concept | Hybrid SDF/brick structure + visible textured Fleck splats + optional voxel cube layer, portal, glass, SSR, DOF, motion blur, shadows, UI, transition, TAA, bloom |
 | Dreams feature match | Hybrid Fleck core matched at feature level; exact SVO/Hilbert flecks, artist brush atlas, Hull cube path, full VR/multi-slice remain |
 | Living renderer model | [`RENDERER.md`](RENDERER.md) documents stage mapping, verification, and fidelity gaps |
 
-![WGPU Fleck Dreams PoC](renders/2026-12-09_0512_fleck-ui.png)
+![WGPU Fleck Dreams PoC](renders/2026-12-09_1538_fleck-fixed-ui.png)
 
 ## Quick start
 
@@ -38,6 +38,7 @@ Only original code, notes, and tooling bootstrap files are published here.
 ./scripts/render.sh --focus 4.7 --dof 0.3 --motion-blur 0.03 --ui
 ./scripts/render.sh --transition 0.45 --ui
 ./scripts/render.sh --stereo
+./scripts/render.sh --fleck-mix 1 --fleck-size 1.5 --fleck-proj 2.0
 
 # 5. Run the checks
 cargo test -p dreams-poc-renderer

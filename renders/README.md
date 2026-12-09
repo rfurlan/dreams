@@ -29,6 +29,8 @@ YYYY-MM-DD_HHMM_<slug>.png
 | `2026-12-09_0513_fleck-layer.png` | 2026-12-09 05:13 | 1280x720, 16 frames | Isolated textured-brush Fleck layer (`--debug 8`) |
 | `2026-12-09_0514_stereo-proxy.png` | 2026-12-09 05:14 | 1280x720, 16 frames | Split-screen stereo/multi-slice proxy (`--stereo`) |
 | `2026-12-09_0517_voxel-layer.png` | 2026-12-09 05:17 | 1280x720, 16 frames | Hull-equivalent object-order voxel cube layer (`--debug 9`) |
+| `2026-12-09_1538_fleck-fixed-layer.png` | 2026-12-09 15:38 | 1280x720, 16 frames | Fleck layer after fixing the padded-row stride (`--debug 8`) |
+| `2026-12-09_1538_fleck-fixed-ui.png` | 2026-12-09 15:38 | 1280x720, 16 frames | Resolved final with visible Fleck detail and UI |
 
 Reproduce the latest:
 

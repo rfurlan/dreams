@@ -46,7 +46,7 @@ pass graph is explicit and every stage can be dumped.
 | Pass | WGSL | Reads / writes |
 |---|---|---|
 | Brick build (CPU) | — | conservative brick distance bounds, updated for the animated orb |
-| Fleck splats | `fleck.wgsl` | 21k brick-ordered surface samples -> instanced textured brush quads, stochastic discard, alpha coverage |
+| Fleck splats | `fleck.wgsl` | 29.8k brick-ordered surface samples -> instanced textured brush quads, stochastic discard, alpha coverage |
 | Voxel cubes | `voxel.wgsl` | object-order 36-vertex cubes for the Hull-equivalent layer (`--voxels`, `--debug 9`) |
 | G-buffer | `gbuffer.wgsl` | A=albedo+material, B=normal+roughness, C=world+depth, D=emissive+AO, motion |
 | LPV inject | `lpv_inject.wgsl` | RGB flux at surface cells |
@@ -136,6 +136,9 @@ Options:
 | `--dof` | 0.3 | DOF strength |
 | `--motion-blur` | 0.03 | motion-blur strength |
 | `--ui` | off | enable the alpha/UI overlay |
+| `--fleck-mix` | 1.0 | `FleckMix` albedo blend |
+| `--fleck-size` | 1.5 | `BrushstrokeSizeBoost`-style world-size multiplier |
+| `--fleck-proj` | 2.0 | `BrushstrokeProjSize` minimum projected size |
 | `--photo` | off | clean still: no UI/transition/motion blur, reduced DOF |
 | `--transition` | 0.0 | diagonal wipe amount against the previous frame |
 | `--stereo` | off | split-screen parallax proxy (eye offset 0.25) |
@@ -145,18 +148,18 @@ Options:
 
 ## 5. Verification
 
+![Resolved Fleck UI](renders/2026-12-09_1538_fleck-fixed-ui.png)
+
+![Isolated corrected Fleck layer](renders/2026-12-09_1538_fleck-fixed-layer.png)
+
 ![Fleck photo](renders/2026-12-09_0512_fleck-photo.png)
-
-![Fleck UI overlay](renders/2026-12-09_0512_fleck-ui.png)
-
-![Isolated textured Fleck layer](renders/2026-12-09_0513_fleck-layer.png)
 
 ![Transition](renders/2026-12-09_0458_transition.png)
 
-- Photo capture: `renders/2026-12-09_0512_fleck-photo.png`, 1280x720, 16 TAA frames,
-  NVIDIA RTX 2070 Vulkan, ~10 s.
-- UI variant: `renders/2026-12-09_0512_fleck-ui.png`.
-- Isolated textured Fleck coverage: `renders/2026-12-09_0513_fleck-layer.png`.
+- Resolved Fleck result: `renders/2026-12-09_1538_fleck-fixed-ui.png`, 1280x720, 16 TAA
+  frames, NVIDIA RTX 2070 Vulkan.
+- Corrected isolated layer: `renders/2026-12-09_1538_fleck-fixed-layer.png`.
+- Photo preset: `renders/2026-12-09_0512_fleck-photo.png`.
 - Hull-equivalent voxel cube layer: `renders/2026-12-09_0517_voxel-layer.png`.
 - Transition variant: `renders/2026-12-09_0458_transition.png`.
 - Stereo proxy: `renders/2026-12-09_0514_stereo-proxy.png`.
@@ -164,16 +167,17 @@ Options:
   LPV RGB, bloom, post-SSR shading and final composite.
 - `cargo test -p dreams-poc-renderer` parses every WGSL module with `naga`.
 - `cargo fmt --all -- --check` clean.
-- **Open issue for next session:** the Fleck layer is obvious in `--debug 8`/`9` but
-  subtle in the final image because bloom/TAA smooth it. Tomorrow compare modulation,
-  bloom strength and per-Fleck color spread before claiming final-image Fleck fidelity.
+- **Resolved:** the Fleck layer was invisible because the padded row stride was stored in
+  vec4 units as `row_bytes / 4` rather than `row_bytes / 16`, so shading read past the
+  actual rows. Fixing the stride plus `FleckMix`/projected-size controls makes the
+  resolved layer visible; `--debug 8` now also uses the padded stride.
 
 ## 6. Remaining gaps and fidelity risks
 
 - Flecks are sampled on a regular SDF grid, then sorted by brick + Morton order; this is
   not the game's SVO/Hilbert surface sampler.
-- The Fleck layer currently contributes subtle albedo detail in the final image; the
-  synthetic debug layer is much more visible than the resolved frame.
+- The alpha/coverage path still uses brush-texture discard rather than the game's
+  `BrushstrokeMeshAlphaFromZ` / overdraw/prelit path; expected future fidelity work.
 - The brush atlas is procedural (4x4 patterns), not the artist-authored fleck atlas;
   alpha coverage uses stochastic discard, not MSAA alpha-to-coverage.
 - Structural geometry is still SDF-raymarched; the shipped cube/brick object-order path
@@ -203,8 +207,8 @@ Options:
   animated orb with per-frame bricks, UI/alpha overlay, transition wipe, three-scale bloom,
   hierarchical brick bounds.
 - 2026-12-09: pivoted to the hybrid Fleck direction after reading `INTEL.md`; added a
-  21k-sample Fleck surface layer, instanced alpha quads, stochastic coverage and TAA;
+  29.8k-sample Fleck surface layer, instanced alpha quads, stochastic coverage and TAA;
   added isolated Fleck debug output. The structural pass remains a PoC trace. Added a
   procedural 4x4 brush atlas, brick/Morton ordering, photo preset, stereo proxy and
-  an optional object-order voxel cube layer. Open issue: the resolved final image hides
-  most Fleck detail; investigate before the next fidelity claim.
+  an optional object-order voxel cube layer. Fixed the Fleck row-stride indexing bug;
+  the resolved image now shows the brush layer. Next: alpha-from-Z/overdraw/prelit.

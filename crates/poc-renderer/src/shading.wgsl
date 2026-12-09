@@ -88,7 +88,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (fleck_row > 0u) {
         let f = fleck_pixels[gid.y * fleck_row + gid.x];
         if (f.a > 0.05) {
-            albedo = mix(albedo, f.rgb, clamp(f.a, 0.0, 1.0) * 0.78);
+            albedo = mix(albedo, f.rgb, clamp(f.a * params.fleck.x, 0.0, 1.0));
         }
     }
     let rough = b.w;

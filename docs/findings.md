@@ -201,6 +201,14 @@ layer: CPU surface sampling, instanced camera-facing brush quads, stochastic dis
 and TAA accumulation. `--debug 8` isolates the Fleck coverage. This is a hybrid
 approximation, not the game's Hilbert/SVO sampler or artist brush atlas.
 
+The first resolved-frame test hid the Flecks because the padded texture row stride was
+stored in vec4 units as `row_bytes / 4` instead of `row_bytes / 16`; the shade pass read
+past the actual rows and saw zeros. Correcting the stride and adding projected-size
+limits from `BrushstrokeProjSize` / `BrushstrokeSizeBoost` makes the layer visible.
+`FleckMix` / `FleckMixValidBitfield` map to the mix/valid parameters. The remaining
+alpha path should follow `BrushstrokeMeshAlphaFromZ` and `Brushstroke_PreLitColour`
+rather than the current brush-alpha-only discard.
+
 ## 7. Ghidra analysis
 
 Ghidra 12.2 imported the 40 MB `eboot.elf` as `x86:LE:64:default:gcc`. The default

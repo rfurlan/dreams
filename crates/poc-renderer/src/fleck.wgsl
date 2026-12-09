@@ -42,7 +42,10 @@ fn vs(
         vec2<f32>(1.0, 1.0),
     );
     let c = corners[vi];
-    let world = pos + (right * c.x + up * c.y) * size;
+    let base_z = max(dot(pos - params.cam.xyz, fwd), 0.02);
+    let projected_min = base_z * (2.0 * FOV / params.size.y) * params.fleck.z;
+    let drawn_size = max(size * params.fleck.y, projected_min);
+    let world = pos + (right * c.x + up * c.y) * drawn_size;
     let rel = world - params.cam.xyz;
     let z = max(dot(rel, fwd), 0.02);
     let aspect = aspect_ratio();

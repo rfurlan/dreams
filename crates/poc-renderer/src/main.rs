@@ -78,6 +78,7 @@ struct Params {
     prev_misc: [f32; 4],
     grid: [f32; 4],
     fx: [f32; 4],
+    fleck: [f32; 4],
 }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
@@ -352,7 +353,7 @@ fn build_brush_atlas(size: u32) -> Vec<u8> {
 }
 
 fn build_flecks() -> Vec<Fleck> {
-    let spacing = 0.08f32;
+    let spacing = 0.065f32;
     let nx = ((BOUNDS_MAX[0] - BOUNDS_MIN[0]) / spacing).ceil() as i32;
     let ny = ((BOUNDS_MAX[1] - BOUNDS_MIN[1]) / spacing).ceil() as i32;
     let nz = ((BOUNDS_MAX[2] - BOUNDS_MIN[2]) / spacing).ceil() as i32;
@@ -384,8 +385,8 @@ fn build_flecks() -> Vec<Fleck> {
                     normal: [n[0] / nl, n[1] / nl, n[2] / nl],
                     color: {
                         let c = fleck_color(p);
-                        let k = 0.82 + 0.36 * h;
-                        [c[0] * k, c[1] * k, c[2] * k]
+                        let k = 0.55 + 0.90 * h;
+                        [c[0] * k, c[1] * (1.15 - 0.35 * h), c[2] * (0.80 + 0.55 * h)]
                     },
                     size: spacing * (0.9 + 0.9 * h),
                     seed: h,
@@ -1279,6 +1280,9 @@ impl Renderer {
         transition: f32,
         stereo: f32,
         voxels: bool,
+        fleck_mix: f32,
+        fleck_size: f32,
+        fleck_proj: f32,
     ) {
         let mut prev_cam = [0.0; 3];
         let mut prev_target = [0.0; 3];
@@ -1314,7 +1318,8 @@ impl Renderer {
                 misc: [jitter[0], jitter[1], exposure, bloom_strength],
                 prev_misc: [prev_jitter[0], prev_jitter[1], 0.0, 0.0],
                 grid: [debug as f32, focus, dof_strength, motion_blur],
-                fx: [transition, self.fleck_row_bytes as f32 / 4.0, stereo, 0.0],
+                fx: [transition, self.fleck_row_bytes as f32 / 16.0, stereo, 0.0],
+                fleck: [fleck_mix, fleck_size, fleck_proj, 1.0],
             };
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -1330,6 +1335,7 @@ impl Renderer {
                 prev_misc: [0.0, 0.0, 0.0, 0.0],
                 grid: [0.0, focus, dof_strength, motion_blur],
                 fx: [0.0, 0.0, stereo, 0.0],
+                fleck: [0.0, 1.0, 0.0, 0.0],
             };
             self.queue
                 .write_buffer(&self.portal_params, 0, bytemuck::bytes_of(&portal_params));
@@ -1644,6 +1650,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ui = false;
     let mut photo = false;
     let mut voxels = false;
+    let mut fleck_mix = 1.0f32;
+    let mut fleck_size = 1.5f32;
+    let mut fleck_proj = 2.0f32;
     let mut stereo = 0.0f32;
     let mut transition = 0.0f32;
     let mut out = PathBuf::from("renders/poc.png");
@@ -1663,6 +1672,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--ui" => ui = true,
             "--photo" => photo = true,
             "--voxels" => voxels = true,
+            "--fleck-mix" => fleck_mix = args.next().ok_or("missing --fleck-mix")?.parse()?,
+            "--fleck-size" => fleck_size = args.next().ok_or("missing --fleck-size")?.parse()?,
+            "--fleck-proj" => fleck_proj = args.next().ok_or("missing --fleck-proj")?.parse()?,
             "--stereo" => stereo = 0.25,
             "--transition" => transition = args.next().ok_or("missing --transition")?.parse()?,
             "--out" => out = args.next().ok_or("missing --out")?.into(),
@@ -1715,6 +1727,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         transition,
         stereo,
         voxels,
+        fleck_mix,
+        fleck_size,
+        fleck_proj,
     );
     let rgba = renderer.readback(if ui {
         &renderer.ui_out
