@@ -372,3 +372,13 @@ the emissive term and bloom resolves it. Fleck sampling skips materials 6–8 so
 emissive surfaces remain clean. The structural volume is 192³ for the thin gate. This is
 still geometry-only: the portal interior is a shaded disc, not a second camera view,
 and Dreams' star/transition portal graph is not implemented.
+
+
+### Glass and SSR approximation (2026-12-09)
+
+GBuffer aux alpha now carries `material / 16`; the SSR pass handles material 5 with a
+screen-space reflected ray march and material 9 with a screen-space refraction sample.
+The glass object is a `Sphere` at `(2.4, -0.55, 1.8)` with material 9; the POC scene also
+adds a mirror sphere. This is screen-space and single-layer: glass does not render the
+true back surface, SSR terminates at the first world-buffer hit, and neither pass has
+Dreams' reflection/refraction history or portal graph.

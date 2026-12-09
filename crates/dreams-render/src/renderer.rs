@@ -23,6 +23,7 @@ const BLOOM: &str = include_str!("shaders/bloom.wgsl");
 const POST: &str = include_str!("shaders/post.wgsl");
 const DEFERRED: &str = include_str!("shaders/deferred.wgsl");
 const SDF_GBUFFER: &str = include_str!("shaders/sdf_gbuffer.wgsl");
+const SSR: &str = include_str!("shaders/ssr.wgsl");
 
 #[derive(Clone, Copy, Debug)]
 pub struct RenderSettings {
@@ -196,6 +197,10 @@ struct Frame {
     gbuffer_aux_view: wgpu::TextureView,
     deferred_pipeline: wgpu::RenderPipeline,
     deferred_bind_group: wgpu::BindGroup,
+    _ssr_color: wgpu::Texture,
+    ssr_view: wgpu::TextureView,
+    ssr_pipeline: wgpu::RenderPipeline,
+    ssr_bind_group: wgpu::BindGroup,
     depth_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     bloom_pipeline: wgpu::ComputePipeline,
@@ -696,6 +701,124 @@ impl Frame {
             cache: None,
         });
 
+        let ssr_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ssr_color"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+        });
+        let ssr_view = ssr_color.create_view(&Default::default());
+        let ssr_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ssr_layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let ssr_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ssr_bind_group"),
+            layout: &ssr_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_world_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&gbuffer_aux_view),
+                },
+            ],
+        });
+        let ssr_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ssr"),
+            source: wgpu::ShaderSource::Wgsl(program(&[COMMON, SSR]).into()),
+        });
+        let ssr_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ssr_pipeline_layout"),
+            bind_group_layouts: &[Some(&ssr_layout), Some(&camera_layout)],
+            immediate_size: 0,
+        });
+        let ssr_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ssr_pipeline"),
+            layout: Some(&ssr_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &ssr_shader,
+                entry_point: Some("vs"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &ssr_shader,
+                entry_point: Some("fs"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let atlas_layers = scene
             .atlas
             .as_ref()
@@ -889,7 +1012,7 @@ impl Frame {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                    resource: wgpu::BindingResource::TextureView(&ssr_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -981,7 +1104,7 @@ impl Frame {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                    resource: wgpu::BindingResource::TextureView(&ssr_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -1058,6 +1181,10 @@ impl Frame {
             gbuffer_aux_view,
             deferred_pipeline,
             deferred_bind_group,
+            _ssr_color: ssr_color,
+            ssr_view,
+            ssr_pipeline,
+            ssr_bind_group,
             depth_view,
             sampler,
             bloom_pipeline,
@@ -1184,11 +1311,33 @@ impl Frame {
             pass.set_bind_group(1, &self.camera_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ssr_glass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.ssr_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.ssr_pipeline);
+            pass.set_bind_group(0, &self.ssr_bind_group, &[]);
+            pass.set_bind_group(1, &self.camera_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         if self.fleck_count > 0 {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("fleck_layer"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.scene_view,
+                    view: &self.ssr_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {

@@ -104,6 +104,9 @@ fn material_colour(material: u32) -> vec3<f32> {
     if (material == 8u) {
         return vec3<f32>(0.0, 0.35, 0.42);
     }
+    if (material == 9u) {
+        return vec3<f32>(0.30, 0.62, 0.80);
+    }
     let palette = array<vec3<f32>, 6>(
         vec3<f32>(0.18, 0.20, 0.22),
         vec3<f32>(0.78, 0.31, 0.20),
@@ -174,7 +177,7 @@ fn fs(in: VOut) -> FOut {
     out.albedo = vec4<f32>(material_colour(material), shadow);
     out.normal_rough = vec4<f32>(normal, 0.65);
     out.world = vec4<f32>(hit_point, 1.0);
-    out.aux = vec4<f32>(emission_colour(material), 1.0);
+    out.aux = vec4<f32>(emission_colour(material), f32(material) / 16.0);
     let clip = camera.view_proj * vec4<f32>(hit_point, 1.0);
     out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
     return out;

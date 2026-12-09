@@ -286,6 +286,32 @@
           -3.15
         ],
         "material": 6
+      },
+      {
+        "op": "union",
+        "kind": "sphere",
+        "params": [
+          0.28
+        ],
+        "offset": [
+          2.4,
+          -0.55,
+          1.8
+        ],
+        "material": 9
+      },
+      {
+        "op": "union",
+        "kind": "sphere",
+        "params": [
+          0.3
+        ],
+        "offset": [
+          1.0,
+          -0.55,
+          2.15
+        ],
+        "material": 5
       }
     ]
   },

@@ -12,7 +12,8 @@ use UTC timestamps.
 | `2026-12-09_180500_poc-gallery-structural.png` | 2026-12-09 18:05 | `poc_gallery.json`, 1280x720, 1 frame, `--fleck-mix 0` | Trilinear SDF-volume raymarch structural pass |
 | `2026-12-09_181500_poc-gallery-flecks.png` | 2026-12-09 18:15 | `poc_gallery.json`, 1280x720, 16 frames | Earlier Fleck pass; superseded by sky/lighting pass |
 | `2026-12-09_183000_poc-gallery-sky.png` | 2026-12-09 18:30 | `poc_gallery.json`, 1280x720, 16 frames, exposure 0.76, bloom 0.42, FleckMix 0.3 | Procedural sky/clouds, SDF shadow rays, sky ambient; superseded by portal pass |
-| `2026-12-09_190000_poc-gallery-portal.png` | 2026-12-09 19:00 | `poc_gallery.json`, 1280x720, 16 frames, exposure 0.76, bloom 0.42, FleckMix 0.3, 192³ SDF volume | Portal disc, magenta gate ring, cyan neon ribbon, emissive bloom; final comparison |
+| `2026-12-09_190000_poc-gallery-portal.png` | 2026-12-09 19:00 | `poc_gallery.json`, 1280x720, 16 frames, exposure 0.76, bloom 0.42, FleckMix 0.3, 192³ SDF volume | Portal disc, magenta gate ring, cyan neon ribbon; superseded by SSR/glass pass |
+| `2026-12-09_193000_poc-gallery-ssr.png` | 2026-12-09 19:30 | `poc_gallery.json`, 1280x720, 16 frames, exposure 0.76, bloom 0.42, FleckMix 0.3 | Screen-space refraction glass sphere and SSR mirror material; final comparison |
 
 The structural pass uses a 128³ RGBA32F SDF volume with trilinear sampling; the Fleck
 pass now uses camera-facing billboards, dense POC-spacing surface sampling, cropped brush
